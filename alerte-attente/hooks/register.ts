@@ -155,6 +155,19 @@ export const register: Register = (on, options) => {
     return verdict
   })
 
+  // L'appel est autorisé et va s'exécuter : l'autorisation n'attend plus personne.
+  // « ask » ne veut pas dire qu'une personne est sollicitée : le classifieur du mode auto
+  // peut le régler seul (outils MCP comme Claude in Chrome). Sans cette levée, l'attente
+  // durait toute l'exécution de l'outil et déclenchait notification et alerte téléphone.
+  on('tool.run', ($, e, next) => {
+    if (e.tool !== 'AskUserQuestion') {
+      repondu(e.tool_use_id)
+      repondu(e.tool)
+    }
+
+    return next(e)
+  })
+
   // L'appel se termine (réponse donnée, outil exécuté ou refusé) : plus d'attente.
   on('tool.call', async ($, e, next) => {
     if (e.tool === 'AskUserQuestion') attendre($, e.tool_use_id, 'question')
