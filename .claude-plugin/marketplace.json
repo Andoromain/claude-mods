@@ -19,6 +19,11 @@
       "name": "rapport-jour",
       "source": "./rapport-jour",
       "description": "Rapport de ce qui a été fait dans Claude Code : envoyé par e-mail chaque jour à l'heure choisie, ou affiché à la demande."
+    },
+    {
+      "name": "correcteur-francais",
+      "source": "./correcteur-francais",
+      "description": "Corrige le français de chaque message que tu écris à Claude : phrase corrigée et fautes expliquées, en tête de sa réponse."
     }
   ]
 }

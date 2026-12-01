@@ -1,0 +1,9 @@
+{
+  "name": "correcteur-francais",
+  "version": "0.1.0",
+  "description": "Corrige le français de chaque message que tu écris à Claude : phrase corrigée et fautes expliquées, en tête de sa réponse.",
+  "license": "MIT",
+  "author": {
+    "name": "Andoromain"
+  }
+}
