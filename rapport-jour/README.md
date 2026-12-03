@@ -41,7 +41,18 @@ Avec `/plugin configure rapport-jour`, dans une session Claude Code en terminal 
 - **Destinataire** : qui reçoit le rapport. Vide = toi-même.
 - **Serveur d'envoi** : `smtp.gmail.com` par défaut.
 
-Sans adresse ni mot de passe, rien n'est envoyé et `/rapport` continue de marcher.
+Sans adresse ni mot de passe, rien n'est envoyé et `/rapport` continue de marcher. Si une adresse est réglée mais qu'aucun mot de passe n'est trouvé, le mod le signale une fois par session.
+
+### Garder le mot de passe dans un fichier (conseillé)
+
+Une mise à jour de Claude Code peut perdre le mot de passe gardé dans le stockage protégé : les rapports ne partent plus. Pour l'éviter, range-le dans un fichier que seul ton compte peut lire :
+
+```
+mkdir -p ~/.config/rapport-jour
+( umask 077; read -rs -p "Mot de passe d'application : " m; printf '%s\n' "$m" > ~/.config/rapport-jour/mot-de-passe )
+```
+
+Le mod lit ce fichier quand le réglage est vide, à chaque vérification : pas besoin de redémarrer. Un fichier lisible par d'autres comptes est refusé (`chmod 600 ~/.config/rapport-jour/mot-de-passe`). Le mot de passe y est en clair : tout programme lancé sous ton compte peut le lire.
 
 ## À savoir
 

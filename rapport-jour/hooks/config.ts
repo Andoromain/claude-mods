@@ -35,6 +35,27 @@ export const CONSIGNE = [
   "N'invente rien. Aucun texte avant ni après le JSON, pas de bloc de code.",
 ].join('\n')
 
+/**
+ * Le mot de passe d'application peut aussi être rangé dans ce fichier, sous le dossier personnel.
+ * Une mise à jour de Claude Code peut perdre le réglage protégé ; le fichier, elle n'y touche pas.
+ */
+export const FICHIER_MOT_DE_PASSE = '.config/rapport-jour/mot-de-passe'
+
+/** Ce que le script de lecture du fichier répond quand il ne rend pas le mot de passe. */
+export const FICHIER_ABSENT = 2
+export const FICHIER_TROP_OUVERT = 3
+
+/**
+ * Lit le fichier du mot de passe, seulement s'il n'est lisible que par son propriétaire :
+ * un fichier que d'autres comptes peuvent lire est refusé (code FICHIER_TROP_OUVERT).
+ */
+export const SCRIPT_FICHIER = [
+  `f="$HOME/${FICHIER_MOT_DE_PASSE}"`,
+  `[ -f "$f" ] || exit ${FICHIER_ABSENT}`,
+  `[ -z "$(find "$f" -prune \\( -perm -040 -o -perm -004 \\))" ] || exit ${FICHIER_TROP_OUVERT}`,
+  'cat "$f"',
+].join('\n')
+
 export const SERVEUR_PAR_DEFAUT = 'smtp.gmail.com'
 export const DELAI_ENVOI_MS = 60_000
 

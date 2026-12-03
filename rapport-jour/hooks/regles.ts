@@ -2,6 +2,8 @@ import {
   COMMANDE_MOD,
   CONSIGNE,
   ENTREES_MAX_PAR_RAPPORT,
+  FICHIER_MOT_DE_PASSE,
+  FICHIER_TROP_OUVERT,
   HEURE_PAR_DEFAUT,
   MOT_ENVOI,
   PREFIXE_ENVOYE,
@@ -44,13 +46,34 @@ const SERVEUR = /^[a-z0-9.-]+$/i
 const lireAdresse = (texte: unknown): string | undefined =>
   typeof texte === 'string' && ADRESSE.test(texte.trim()) ? texte.trim() : undefined
 
+/** Ce que le fichier du mot de passe a donné : le mot de passe (vide sans fichier), et un problème à signaler. */
+export type MotDePasseFichier = { mdp: string; probleme?: string }
+
+/** Le résultat du script de lecture du fichier (SCRIPT_FICHIER), en clair. */
+export const lireMotDePasseFichier = (exitCode: number, sortie: string): MotDePasseFichier => {
+  if (exitCode === 0) return { mdp: sortie.trim() }
+  if (exitCode === FICHIER_TROP_OUVERT) {
+    return {
+      mdp: '',
+      probleme: `~/${FICHIER_MOT_DE_PASSE} est lisible par d'autres comptes, il n'est pas lu : chmod 600 ~/${FICHIER_MOT_DE_PASSE}`,
+    }
+  }
+
+  return { mdp: '' }
+}
+
 /**
  * Les réglages d'envoi, ou undefined tant qu'ils sont incomplets ou invalides : rien ne part.
- * Sans destinataire, le rapport revient à l'adresse d'envoi.
+ * Sans destinataire, le rapport revient à l'adresse d'envoi. Sans mot de passe dans les réglages,
+ * celui du fichier (`secours`) sert.
  */
-export const lireCourrier = (options: Record<string, unknown> | undefined): Courrier | undefined => {
+export const lireCourrier = (
+  options: Record<string, unknown> | undefined,
+  secours = '',
+): Courrier | undefined => {
   const de = lireAdresse(options?.email_expediteur)
-  const mdp = typeof options?.mot_de_passe_application === 'string' ? options.mot_de_passe_application.trim() : ''
+  const regle = typeof options?.mot_de_passe_application === 'string' ? options.mot_de_passe_application.trim() : ''
+  const mdp = regle === '' ? secours.trim() : regle
   const saisi = typeof options?.serveur_smtp === 'string' ? options.serveur_smtp.trim() : ''
   const serveur = saisi === '' ? SERVEUR_PAR_DEFAUT : saisi
   const voulu = typeof options?.email_destinataire === 'string' ? options.email_destinataire.trim() : ''
@@ -58,6 +81,21 @@ export const lireCourrier = (options: Record<string, unknown> | undefined): Cour
   if (de === undefined || a === undefined || mdp === '' || !SERVEUR.test(serveur)) return undefined
 
   return { de, a, mdp, serveur }
+}
+
+/**
+ * Pourquoi aucun rapport ne partira, quand une adresse d'envoi est réglée : sans elle, la
+ * personne a choisi de ne rien envoyer et il n'y a rien à dire.
+ */
+export const avertissementCourrier = (
+  options: Record<string, unknown> | undefined,
+  courrier: Courrier | undefined,
+  fichier: MotDePasseFichier,
+): string | undefined => {
+  if (courrier !== undefined || lireAdresse(options?.email_expediteur) === undefined) return undefined
+  if (fichier.probleme !== undefined) return `Rapport du jour non envoyé : ${fichier.probleme}`
+
+  return `Rapport du jour non envoyé : mot de passe d'application introuvable. Range-le dans ~/${FICHIER_MOT_DE_PASSE} (chmod 600) ou avec /plugin configure ${COMMANDE_MOD}.`
 }
 
 export const cleJournal = (jour: string, session: string): string =>

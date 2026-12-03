@@ -2,14 +2,17 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import {
   COMMANDE,
+  FICHIER_MOT_DE_PASSE,
   LONGUEUR_DEMANDE,
   LONGUEUR_REPONSE,
   MOT_ENVOI,
   PERIODE_VERIFICATION_MS,
+  SCRIPT_FICHIER,
 } from './config'
 import { envoyerMail, rediger } from './envoi'
 import { nettoyer, noter } from './journal'
 import {
+  avertissementCourrier,
   cleEnvoye,
   couper,
   estDu,
@@ -19,22 +22,46 @@ import {
   heureDesReglages,
   lireCourrier,
   lireHeure,
+  lireMotDePasseFichier,
   motsInconnus,
   nettoyerDemande,
   texteRapport,
   titreRapport,
   type Courrier,
+  type MotDePasseFichier,
 } from './regles'
 
-type Reglages = { heure: string; courrier: Courrier | undefined }
+type Reglages = { heure: string; options: Record<string, unknown> | undefined }
+type Envoi = { courrier: Courrier | undefined; avertissement: string | undefined }
 
-const COURRIER_MANQUANT =
-  "Envoi par e-mail non réglé ou incomplet : renseigne l'adresse et le mot de passe d'application avec /plugin configure rapport-jour."
+const COURRIER_MANQUANT = `Envoi par e-mail non réglé ou incomplet : renseigne l'adresse avec /plugin configure rapport-jour, et le mot de passe d'application dans ~/${FICHIER_MOT_DE_PASSE} (chmod 600) ou au même endroit.`
 
 /** La demande de chaque tour en cours, gardée jusqu'à sa fin. */
 let demandes: ReadonlyMap<string, string> = new Map()
 /** Une seule vérification à la fois. */
 let estEnVerification = false
+/** L'avertissement déjà montré dans cette session : une fois suffit, pas toutes les minutes. */
+let dejaAverti: string | undefined
+
+/** Le mot de passe rangé dans le fichier, lu à chaque fois : un fichier créé sert sans redémarrer. */
+async function motDePasseFichier($: EngineInterface): Promise<MotDePasseFichier> {
+  try {
+    const { exitCode, stdout } = await $.process.run(['sh', '-c', SCRIPT_FICHIER], { timeoutMs: 5_000 })
+
+    return lireMotDePasseFichier(exitCode, stdout)
+  } catch {
+    // Lecture impossible : seul le réglage protégé reste.
+    return { mdp: '' }
+  }
+}
+
+/** Les réglages d'envoi du moment, et pourquoi rien ne partira s'il manque quelque chose. */
+async function envoiActuel($: EngineInterface, options: Reglages['options']): Promise<Envoi> {
+  const fichier = await motDePasseFichier($)
+  const courrier = lireCourrier(options, fichier.mdp)
+
+  return { courrier, avertissement: avertissementCourrier(options, courrier, fichier) }
+}
 
 /** Rédige et envoie le rapport d'un jour ; la marque d'envoi est posée d'abord, retirée si l'envoi échoue. */
 async function envoyerJour($: EngineInterface, courrier: Courrier, jour: string): Promise<string | undefined> {
@@ -64,24 +91,29 @@ async function heureActuelle($: EngineInterface, auDemarrage: string): Promise<s
 }
 
 /** Envoie chaque rapport dû : les jours passés jamais envoyés, et le jour même une fois l'heure atteinte. */
+async function envoyerDus($: EngineInterface, courrier: Courrier, heure: string, maintenant: number): Promise<void> {
+  const dus = joursAEnvoyer(await $.store.keys()).filter(jour =>
+    estDu(jour, jourDe(maintenant), heureDe(maintenant), heure),
+  )
+  for (const jour of dus) {
+    const echec = await envoyerJour($, courrier, jour)
+    $.ui.toast(
+      echec === undefined ? `${titreRapport(jour)} envoyé par e-mail.` : `${titreRapport(jour)} non envoyé : ${echec}`,
+    )
+  }
+}
+
+/** Envoie les rapports dus, prévient une fois si rien ne peut partir, efface les vieux jours. */
 async function verifier($: EngineInterface, reglages: Reglages): Promise<void> {
-  const { courrier } = reglages
-  if (estEnVerification || courrier === undefined) return
+  if (estEnVerification) return
   estEnVerification = true
   try {
     const maintenant = await $.clock.now()
-    const heure = await heureActuelle($, reglages.heure)
-    const dus = joursAEnvoyer(await $.store.keys()).filter(jour =>
-      estDu(jour, jourDe(maintenant), heureDe(maintenant), heure),
-    )
-    for (const jour of dus) {
-      const echec = await envoyerJour($, courrier, jour)
-      $.ui.toast(
-        echec === undefined
-          ? `${titreRapport(jour)} envoyé par e-mail.`
-          : `${titreRapport(jour)} non envoyé : ${echec}`,
-      )
-    }
+    const { courrier, avertissement } = await envoiActuel($, reglages.options)
+    if (avertissement !== undefined && avertissement !== dejaAverti) $.ui.toast(avertissement)
+    dejaAverti = avertissement
+    if (courrier !== undefined) await envoyerDus($, courrier, await heureActuelle($, reglages.heure), maintenant)
+    // Sans réglage d'envoi, les vieux jours s'effacent quand même.
     await nettoyer($, maintenant)
   } catch (erreur) {
     $.ui.toast(`Rapport du jour : vérification impossible (${String(erreur).slice(0, 100)}).`)
@@ -101,17 +133,15 @@ async function rapportDemande($: EngineInterface, reglages: Reglages, args: stri
       : `\n\n« ${inconnus.join(' ')} » ignoré : seul « ${MOT_ENVOI} » est compris (/${COMMANDE} ${MOT_ENVOI} pour l'envoyer par e-mail).`
   const entete = `**${titreRapport(jour)}**\n\n${texteRapport(redige.rapport)}${avertissement}`
   if (!args.toLowerCase().split(/\s+/).includes(MOT_ENVOI)) return entete
-  if (reglages.courrier === undefined) return `${entete}\n\n${COURRIER_MANQUANT}`
-  const echec = await envoyerMail($, reglages.courrier, jour, redige)
+  const { courrier, avertissement: manque } = await envoiActuel($, reglages.options)
+  if (courrier === undefined) return `${entete}\n\n${manque ?? COURRIER_MANQUANT}`
+  const echec = await envoyerMail($, courrier, jour, redige)
 
-  return `${entete}\n\n${echec === undefined ? `Envoyé par e-mail à ${reglages.courrier.a}.` : `Non envoyé : ${echec}`}`
+  return `${entete}\n\n${echec === undefined ? `Envoyé par e-mail à ${courrier.a}.` : `Non envoyé : ${echec}`}`
 }
 
 export const register: Register = (on, options) => {
-  const reglages: Reglages = {
-    heure: lireHeure(options?.heure),
-    courrier: lireCourrier(options),
-  }
+  const reglages: Reglages = { heure: lireHeure(options?.heure), options }
 
   on('session.start', async ($, e, next) => {
     await $.command.register({
