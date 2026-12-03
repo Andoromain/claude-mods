@@ -1,6 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import {
+  avertissementCourrier,
   couper,
   estDu,
   heureDesReglages,
@@ -10,6 +11,7 @@ import {
   lireEntrees,
   lireCourrier,
   lireHeure,
+  lireMotDePasseFichier,
   lireRapport,
   messageMail,
   motsInconnus,
@@ -44,6 +46,34 @@ test("l'envoi n'est réglé qu'avec une adresse valide et un mot de passe", asyn
   expect(lireCourrier({ ...complet, email_destinataire: 'a@b.test\nBcc: x@y.test' })).toBe(undefined)
   expect(lireCourrier({ ...complet, serveur_smtp: 'smtp.exemple.test/../x' })).toBe(undefined)
   expect(lireCourrier(undefined)).toBe(undefined)
+})
+
+test('sans mot de passe dans les réglages, celui du fichier sert', async () => {
+  const sansMdp = { email_expediteur: 'moi@exemple.test' }
+
+  expect(lireCourrier(sansMdp, ' du-fichier\n')?.mdp).toBe('du-fichier')
+  expect(lireCourrier({ ...sansMdp, mot_de_passe_application: 'regle' }, 'du-fichier')?.mdp).toBe('regle')
+  expect(lireCourrier(sansMdp, '')).toBe(undefined)
+})
+
+test('lit la réponse du script du fichier', async () => {
+  expect(lireMotDePasseFichier(0, 'abcd efgh\n')).toEqual({ mdp: 'abcd efgh' })
+  expect(lireMotDePasseFichier(2, '')).toEqual({ mdp: '' })
+  const ouvert = lireMotDePasseFichier(3, 'ne doit pas servir')
+  expect(ouvert.mdp).toBe('')
+  expect(ouvert.probleme?.includes('chmod 600')).toBe(true)
+})
+
+test("prévient quand une adresse est réglée mais qu'aucun mot de passe n'est trouvé", async () => {
+  const adresse = { email_expediteur: 'moi@exemple.test' }
+  const courrier = lireCourrier(adresse, 'x')
+
+  expect(avertissementCourrier(adresse, courrier, { mdp: 'x' })).toBe(undefined)
+  expect(avertissementCourrier({}, undefined, { mdp: '' })).toBe(undefined)
+  expect(avertissementCourrier(adresse, undefined, { mdp: '' })?.includes('introuvable')).toBe(true)
+  expect(avertissementCourrier(adresse, undefined, { mdp: '', probleme: 'trop ouvert' })?.includes('trop ouvert')).toBe(
+    true,
+  )
 })
 
 test('trouve les jours qui ont un journal et pas de rapport envoyé', async () => {
