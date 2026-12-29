@@ -1,6 +1,6 @@
 # avancement
 
-Panneau à côté du chat qui montre où en est le plan : le pourcentage fait, l'étape en cours, ce qui attend une action de ta part, ce qui reste, ce qui dépend de quelqu'un d'autre. Une ligne au-dessus de la saisie en donne le résumé. Plus besoin de demander « qu'est-ce qui reste ? ».
+Panneau à côté du chat qui montre où en est le plan : ce qui attend une action de ta part, l'étape en cours, puis la suivante. « Tout voir » montre le plan entier, avec ce qui dépend de quelqu'un d'autre et les autres chantiers du projet. Quand le panneau n'est pas à l'écran, une ligne au-dessus de la saisie en donne le résumé. Plus besoin de demander « qu'est-ce qui reste ? ».
 
 ## Installation
 

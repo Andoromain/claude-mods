@@ -2,12 +2,14 @@ import type { ElementTable } from 'claude-code'
 
 import type { Etat, Plan, Point, Resume, Vue } from '../types'
 import { LIBELLES, SIGNES } from './config'
-import { compter, parEtat, phrase, quand } from './regles'
+import { apercu, avancee, nomDepot, parEtat, phrase, quand } from './regles'
+
+type Repliable = 'detailsOuverts' | 'faitsOuverts' | 'coteOuvert'
 
 export type Actions = {
   cocher: (id: string) => void
   copier: (commande: string) => void
-  basculer: (section: 'faitsOuverts' | 'coteOuvert') => void
+  basculer: (section: Repliable) => void
   choisir: (cle: string) => void
 }
 
@@ -21,48 +23,42 @@ export type Donnees = {
 
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`
 
-function entete({ Box, Text, Link, Progress }: ElementTable, plan: Plan) {
-  const { faits, total, pourcent } = compter(plan)
+/** Quel chantier, dans quel dépôt, noté quand : de quoi savoir si le plan est à jour. */
+function entete({ Box, Text, Link }: ElementTable, plan: Plan, commits: number, maintenant: number) {
+  const origine = [nomDepot(plan.racine), plan.reference, `noté par Claude ${quand(plan.majA, maintenant)}`]
 
   return (
     <Box flexDirection="column">
-      <Text size="heading" weight="bold">
-        {plan.titre}
-      </Text>
-      {(plan.reference !== null || plan.lien !== null) && (
-        <Box flexDirection="row" gap={1}>
-          {plan.reference !== null && (
-            <Text size="footnote" dimColor>
-              {plan.reference}
-            </Text>
-          )}
-          {plan.lien !== null && <Link href={plan.lien} label="Ouvrir le suivi" />}
-        </Box>
+      <Text weight="bold">{plan.titre}</Text>
+      <Box flexDirection="row" gap={1}>
+        <Text size="caption" dimColor>
+          {origine.filter(morceau => morceau !== null).join(' · ')}
+        </Text>
+        {plan.lien !== null && <Link href={plan.lien} label="Ouvrir le suivi" />}
+      </Box>
+      {commits > 0 && (
+        <Text size="caption" color="warning">
+          {`${pluriel(commits, 'commit')} depuis : le plan est peut-être en retard.`}
+        </Text>
       )}
-      <Progress
-        label="Avancement"
-        value={faits}
-        max={Math.max(1, total)}
-        valueText={`${pourcent} % · ${pluriel(faits, 'fait')} sur ${total}`}
-        color={pourcent === 100 ? 'success' : 'claude'}
-      />
+      <Text size="footnote">{avancee(plan)}</Text>
     </Box>
   )
 }
 
 /** Un point : son titre, à qui il revient, pourquoi il reste, et la commande s'il y en a une. */
-function lignePoint({ Box, Text, Button }: ElementTable, point: Point, actions: Actions) {
+function lignePoint({ Box, Text, Button }: ElementTable, point: Point, etiquette: string | null, actions: Actions) {
   const { signe, couleur } = SIGNES[point.etat]
   const estFini = point.etat === 'fait'
   const { commande } = point
 
   return (
     <Box flexDirection="column">
-      <Box flexDirection="row" gap={1} justifyContent="space-between">
-        <Box flexDirection="row" gap={1} flexShrink={1}>
+      <Box flexDirection="row" flexWrap="nowrap" gap={1} justifyContent="space-between">
+        <Box flexDirection="row" flexWrap="nowrap" gap={1} flexShrink={1} minWidth={0}>
           <Text color={couleur}>{signe}</Text>
           <Text weight={point.etat === 'en_cours' || point.etat === 'a_toi' ? 'semibold' : 'regular'} dimColor={estFini}>
-            {point.titre}
+            {etiquette === null ? point.titre : `${etiquette} : ${point.titre}`}
           </Text>
         </Box>
         {(point.etat === 'a_toi' || point.cocheDepuis !== null) && (
@@ -81,8 +77,8 @@ function lignePoint({ Box, Text, Button }: ElementTable, point: Point, actions: 
         </Box>
       )}
       {!estFini && commande !== null && (
-        <Box flexDirection="row" gap={1} paddingLeft={2} justifyContent="space-between">
-          <Box flexShrink={1}>
+        <Box flexDirection="row" flexWrap="nowrap" gap={1} paddingLeft={2} justifyContent="space-between">
+          <Box flexShrink={1} minWidth={0}>
             <Text size="footnote" mono>
               {commande}
             </Text>
@@ -98,6 +94,34 @@ function lignePoint({ Box, Text, Button }: ElementTable, point: Point, actions: 
   )
 }
 
+/** « À toi », ou « À toi (1 sur 3) » quand d'autres points du même état attendent dans le détail. */
+const etiquetteDe = (plan: Plan, etat: Etat): string => {
+  const combien = parEtat(plan, etat).length
+  const nom = etat === 'a_faire' ? 'Ensuite' : LIBELLES[etat]
+
+  return combien > 1 ? `${nom} (1 sur ${combien})` : nom
+}
+
+/** L'essentiel, sans défilement : ce qui attend la personne, ce qui avance, ce qui vient après. */
+function vueCourte(table: ElementTable, plan: Plan, dernierCoche: string | null, actions: Actions) {
+  const { Box, Text } = table
+  const points = apercu(plan)
+  const coche = plan.points.find(point => point.id === dernierCoche && point.cocheDepuis !== null)
+
+  return (
+    <Box flexDirection="column">
+      {points.length === 0 && <Text color="success">{phrase(plan)}</Text>}
+      {points.map(point => {
+        // Le pourquoi n'est utile d'emblée que pour ce que la personne doit faire.
+        const montre = point.etat === 'a_toi' ? point : { ...point, explication: null, commande: null }
+
+        return lignePoint(table, montre, etiquetteDe(plan, point.etat), actions)
+      })}
+      {coche !== undefined && lignePoint(table, coche, 'Coché', actions)}
+    </Box>
+  )
+}
+
 function section(table: ElementTable, plan: Plan, etat: Etat, actions: Actions) {
   const { Box, Text } = table
   const points = parEtat(plan, etat)
@@ -108,7 +132,7 @@ function section(table: ElementTable, plan: Plan, etat: Etat, actions: Actions) 
       <Text size="footnote" weight="semibold" color={etat === 'a_toi' ? 'warning' : undefined} dimColor={etat !== 'a_toi'}>
         {`${LIBELLES[etat].toUpperCase()} · ${points.length}`}
       </Text>
-      {points.map(point => lignePoint(table, point, actions))}
+      {points.map(point => lignePoint(table, point, null, actions))}
     </Box>
   )
 }
@@ -133,7 +157,7 @@ function sectionRepliee(
           {`${estOuverte ? '▾' : '▸'} ${LIBELLES[etat]} · ${points.length}`}
         </Button>
       </Box>
-      {estOuverte && points.map(point => lignePoint(table, point, actions))}
+      {estOuverte && points.map(point => lignePoint(table, point, null, actions))}
     </Box>
   )
 }
@@ -149,7 +173,7 @@ function autresChantiers({ Box, Text, Button }: ElementTable, autres: readonly R
       {autres.map(autre => (
         <Box flexDirection="row">
           <Button key={`chantier-${autre.cle}`} dimColor onPress={() => actions.choisir(autre.cle)}>
-            {`${autre.titre} · ${autre.pourcent} %`}
+            {`${autre.titre} · ${autre.faits} sur ${autre.total}`}
           </Button>
         </Box>
       ))}
@@ -157,25 +181,25 @@ function autresChantiers({ Box, Text, Button }: ElementTable, autres: readonly R
   )
 }
 
-/** Dit de quand date le plan, et prévient quand du travail a été enregistré depuis. */
-function fraicheur({ Box, Text }: ElementTable, plan: Plan, commits: number, maintenant: number) {
+function vueDetaillee(table: ElementTable, { plan, autres, vue }: Donnees & { plan: Plan }, actions: Actions) {
+  const { Box } = table
+
   return (
-    <Box flexDirection="column">
-      <Text size="caption" dimColor>
-        {`Mis à jour ${quand(plan.majA, maintenant)}`}
-      </Text>
-      {commits > 0 && (
-        <Text size="caption" color="warning">
-          {`${pluriel(commits, 'commit')} depuis : le plan est peut-être en retard.`}
-        </Text>
-      )}
+    <Box flexDirection="column" gap={1}>
+      {section(table, plan, 'a_toi', actions)}
+      {section(table, plan, 'en_cours', actions)}
+      {section(table, plan, 'a_faire', actions)}
+      {section(table, plan, 'en_attente', actions)}
+      {sectionRepliee(table, plan, 'fait', vue.faitsOuverts, () => actions.basculer('faitsOuverts'), actions)}
+      {sectionRepliee(table, plan, 'de_cote', vue.coteOuvert, () => actions.basculer('coteOuvert'), actions)}
+      {autresChantiers(table, autres, actions)}
     </Box>
   )
 }
 
-/** Le panneau entier : ce qui se passe et ce qui attend la personne d'abord, le terminé replié en bas. */
+/** Le panneau : court d'abord, tout le plan d'un clic. */
 export function dessiner(table: ElementTable, donnees: Donnees, actions: Actions) {
-  const { Box, Text } = table
+  const { Box, Text, Button } = table
   const { plan, autres, vue, commits, maintenant } = donnees
 
   if (plan === null) {
@@ -190,35 +214,31 @@ export function dessiner(table: ElementTable, donnees: Donnees, actions: Actions
 
   return (
     <Box flexDirection="column" gap={1} paddingX={1}>
-      {entete(table, plan)}
-      {section(table, plan, 'en_cours', actions)}
-      {section(table, plan, 'a_toi', actions)}
-      {section(table, plan, 'a_faire', actions)}
-      {section(table, plan, 'en_attente', actions)}
-      {sectionRepliee(table, plan, 'fait', vue.faitsOuverts, () => actions.basculer('faitsOuverts'), actions)}
-      {sectionRepliee(table, plan, 'de_cote', vue.coteOuvert, () => actions.basculer('coteOuvert'), actions)}
-      {autresChantiers(table, autres, actions)}
-      {fraicheur(table, plan, commits, maintenant)}
+      {entete(table, plan, commits, maintenant)}
+      {vue.detailsOuverts
+        ? vueDetaillee(table, { ...donnees, plan }, actions)
+        : vueCourte(table, plan, vue.dernierCoche, actions)}
+      <Box flexDirection="row">
+        <Button key="details" dimColor onPress={() => actions.basculer('detailsOuverts')}>
+          {vue.detailsOuverts ? '▾ Réduire' : '▸ Tout voir'}
+        </Button>
+      </Box>
     </Box>
   )
 }
 
-/** La ligne au-dessus de la saisie. */
-export function dessinerBande({ Box, Text, Button }: ElementTable, plan: Plan, ouvrir: () => void) {
-  const aToi = parEtat(plan, 'a_toi').length
+/** La ligne au-dessus de la saisie, quand le panneau n'est pas à l'écran. Elle tient sur une rangée. */
+export function dessinerBande({ Box, Text, Button }: ElementTable, plan: Plan | null, ouvrir: () => void) {
+  if (plan === null) return <Text dimColor>Avancement : aucun plan pour ce projet</Text>
 
   return (
-    <Box flexDirection="row" gap={1} justifyContent="space-between">
-      <Box flexDirection="row" gap={1} flexShrink={1}>
-        <Text weight="semibold" tabular color={compter(plan).pourcent === 100 ? 'success' : 'claude'}>
-          {`${compter(plan).pourcent} %`}
-        </Text>
-        <Text dimColor wrap="truncate-end">
-          {`${plan.titre} · ${phrase(plan)}`}
+    <Box flexDirection="row" flexWrap="nowrap" gap={1} justifyContent="space-between">
+      <Box flexShrink={1} minWidth={0}>
+        <Text color={parEtat(plan, 'a_toi').length > 0 ? 'warning' : undefined} wrap="truncate-end">
+          {`${phrase(plan)} · ${plan.titre}`}
         </Text>
       </Box>
-      <Box flexDirection="row" gap={1} flexShrink={0}>
-        {aToi > 0 && <Text color="warning">{`● ${aToi} à toi`}</Text>}
+      <Box flexShrink={0}>
         <Button key="voir" onPress={ouvrir}>
           Voir
         </Button>

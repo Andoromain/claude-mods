@@ -5,7 +5,7 @@ export const PANNEAU = 'avancement'
 export const TITRE = 'Avancement'
 export const PREFIXE = 'plan:'
 
-export const ETATS: readonly Etat[] = ['en_cours', 'a_toi', 'a_faire', 'en_attente', 'fait', 'de_cote']
+export const ETATS: readonly Etat[] = ['a_toi', 'en_cours', 'a_faire', 'en_attente', 'fait', 'de_cote']
 
 export const LIBELLES: Record<Etat, string> = {
   en_cours: 'En cours',
