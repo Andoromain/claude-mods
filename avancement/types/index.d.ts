@@ -26,13 +26,17 @@ export type Plan = {
   majA: number
 }
 
-export type Resume = { cle: string; titre: string; pourcent: number; majA: number }
+export type Resume = { cle: string; titre: string; faits: number; total: number; majA: number }
 
 export type Vue = {
+  /** Tout le plan est montré ; sinon seulement l'essentiel. */
+  detailsOuverts: boolean
   faitsOuverts: boolean
   coteOuvert: boolean
   /** La personne a fermé le panneau : il ne se rouvre plus tout seul. */
   estFerme: boolean
+  /** Le dernier point coché par la personne, pour pouvoir l'annuler sans ouvrir le détail. */
+  dernierCoche: string | null
 }
 
 declare module 'claude-code' {
@@ -43,6 +47,8 @@ declare module 'claude-code' {
       vue: Shaped<Vue>
       /** Commits faits depuis la dernière mise à jour du plan. */
       commits: number
+      /** Change quand le panneau vient d'être placé : la ligne de résumé se redessine. */
+      ouverture: number
       /** Le plan suivi par cette conversation, retrouvé à la reprise. */
       actif: string | null
     }

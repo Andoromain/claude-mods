@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import type { Plan } from '../types'
-import { appliquer, cleDe, cocher, compter, enTexte, lireDemande, phrase, planVide } from '../hooks/regles'
+import { apercu, appliquer, avancee, cleDe, cocher, enTexte, lireDemande, nomDepot, phrase, planVide } from '../hooks/regles'
 
 const ecrire = (plan: Plan, entree: Record<string, unknown>): Plan => {
   const lue = lireDemande(entree)
@@ -59,18 +59,32 @@ describe('mise à jour du plan', () => {
 
 describe('chiffres et phrases', () => {
   test('ce qui est mis de côté ne compte pas', () => {
-    const { faits, total, pourcent } = compter(BASE)
-    expect(`${faits}/${total} ${pourcent}`).toBe('1/3 33')
+    expect(avancee(BASE)).toBe('1 étape faite sur 3 prévues')
   })
 
-  test('100 % seulement quand tout est fait', () => {
-    const points = Array.from({ length: 200 }, (_, i) => ({ id: `p${i}`, titre: 'x', etat: i === 0 ? 'a_faire' : 'fait' }))
-    expect(compter(ecrire(planVide('/p', 'x'), { points })).pourcent).toBe(99)
+  test('« Tout est fait » seulement quand rien ne reste', () => {
+    const fini = ecrire(planVide('/p', 'x'), { points: [{ id: 'a', titre: 'x', etat: 'fait' }] })
+    expect(phrase(fini)).toBe('Tout est fait')
+    expect(phrase(ecrire(fini, { points: [{ id: 'b', titre: 'y', etat: 'en_attente' }] }))).toBe('Rien en cours')
   })
 
-  test('la ligne montre l’étape en cours, sinon la suivante', () => {
-    expect(phrase(BASE)).toBe('En cours : Filtre')
-    expect(phrase(ecrire(BASE, { points: [{ id: 'b', etat: 'a_faire' }] }))).toBe('Ensuite : Filtre')
+  test('l’aperçu met « À toi » d’abord, et l’attente seulement s’il ne reste rien d’autre', () => {
+    const plan = ecrire(BASE, { points: [{ id: 'e', titre: 'Suite' }, { id: 'f', titre: 'Avis', etat: 'en_attente' }] })
+    expect(apercu(plan).map(point => point.id).join()).toBe('c,b,e')
+    const attente = ecrire(planVide('/p', 'x'), { points: [{ id: 'f', titre: 'Avis', etat: 'en_attente' }] })
+    expect(apercu(attente).map(point => point.id).join()).toBe('f')
+  })
+
+  test('le dépôt est le dernier dossier du chemin', () => {
+    expect(nomDepot('/var/www/sdainterface/')).toBe('sdainterface')
+    expect(nomDepot('C:\\projets\\portail')).toBe('portail')
+  })
+
+  test('la ligne montre ce qui attend la personne, sinon l’étape en cours, sinon la suivante', () => {
+    expect(phrase(BASE)).toBe('À toi : Migrations')
+    const sansAttente = ecrire(BASE, { points: [{ id: 'c', etat: 'fait' }] })
+    expect(phrase(sansAttente)).toBe('En cours : Filtre')
+    expect(phrase(ecrire(sansAttente, { points: [{ id: 'b', etat: 'a_faire' }] }))).toBe('Ensuite : Filtre')
   })
 
   test('le texte du chat laisse de côté le détail du terminé', () => {

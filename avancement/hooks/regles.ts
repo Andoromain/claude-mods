@@ -169,18 +169,32 @@ export const cocher = (plan: Plan, id: string, majA: number): Plan => ({
 export const parEtat = (plan: Plan, etat: Etat): Point[] => plan.points.filter(point => point.etat === etat)
 
 /** Ce qui est mis de côté ne compte ni comme fait, ni comme restant. */
-export const compter = (plan: Plan): { faits: number; total: number; pourcent: number } => {
-  const faits = parEtat(plan, 'fait').length
-  const total = plan.points.length - parEtat(plan, 'de_cote').length
+export const compter = (plan: Plan): { faits: number; total: number } => ({
+  faits: parEtat(plan, 'fait').length,
+  total: plan.points.length - parEtat(plan, 'de_cote').length,
+})
 
-  // Arrondi vers le bas : 100 % ne s'affiche que si tout est fait.
-  return { faits, total, pourcent: total === 0 ? 0 : Math.floor((faits / total) * 100) }
+/** « 2 étapes faites sur 5 prévues » : pas de pourcentage, un plan peut encore changer. */
+export const avancee = (plan: Plan): string => {
+  const { faits, total } = compter(plan)
+
+  return `${faits} étape${faits > 1 ? 's' : ''} faite${faits > 1 ? 's' : ''} sur ${total} prévue${total > 1 ? 's' : ''}`
+}
+
+/** Le dossier du projet : deux dépôts peuvent avoir un chantier du même nom. */
+export const nomDepot = (racine: string): string => racine.split(/[\\/]/).filter(Boolean).at(-1) ?? racine
+
+/** Un point par état utile, « À toi » d'abord ; ce qui attend un autre seulement s'il ne reste rien d'autre. */
+export const apercu = (plan: Plan): Point[] => {
+  const premiers = (['a_toi', 'en_cours', 'a_faire'] as const).flatMap(etat => parEtat(plan, etat).slice(0, 1))
+
+  return premiers.length > 0 ? premiers : parEtat(plan, 'en_attente').slice(0, 1)
 }
 
 export const resumer = (plan: Plan): Resume => ({
   cle: plan.cle,
   titre: plan.titre,
-  pourcent: compter(plan).pourcent,
+  ...compter(plan),
   majA: plan.majA,
 })
 
@@ -205,14 +219,16 @@ export const quand = (ms: number, maintenant: number): string => {
   return memeJour ? `à ${heure}` : `le ${deux(date.getDate())}/${deux(date.getMonth() + 1)} à ${heure}`
 }
 
-/** La ligne au-dessus de la saisie : l'étape en cours, sinon la prochaine. */
+/** Une phrase pour tout le plan : ce qui attend la personne, sinon l'étape en cours, sinon la prochaine. */
 export const phrase = (plan: Plan): string => {
-  const { pourcent, total } = compter(plan)
+  const { faits, total } = compter(plan)
+  const aToi = parEtat(plan, 'a_toi')
   const enCours = parEtat(plan, 'en_cours')[0]
   const suivant = parEtat(plan, 'a_faire')[0]
+  if (aToi[0] !== undefined) return `À toi${aToi.length > 1 ? ` (${aToi.length})` : ''} : ${aToi[0].titre}`
   if (enCours !== undefined) return `En cours : ${enCours.titre}`
   if (suivant !== undefined) return `Ensuite : ${suivant.titre}`
-  if (total > 0 && pourcent === 100) return 'Tout est fait'
+  if (total > 0 && faits === total) return 'Tout est fait'
 
   return total === 0 ? 'Aucune étape' : 'Rien en cours'
 }
@@ -230,7 +246,6 @@ const ligneTexte = (point: Point): string => {
 
 /** Le plan en texte : pour le chat quand le panneau ne s'affiche pas, ou pour le modèle avec les identifiants. */
 export const enTexte = (plan: Plan, avecIds: boolean): string => {
-  const { faits, total, pourcent } = compter(plan)
   const sections = ETATS.flatMap(etat => {
     const points = parEtat(plan, etat)
     if (points.length === 0) return []
@@ -241,5 +256,5 @@ export const enTexte = (plan: Plan, avecIds: boolean): string => {
     return [`\n${avecIds ? `${etat} — ` : ''}${LIBELLES[etat]} (${points.length})\n${lignes.join('\n')}`]
   })
 
-  return [`${plan.titre} — ${pourcent} % (${faits} faits sur ${total})`, ...sections].join('\n')
+  return [`${plan.titre} — ${avancee(plan)}`, ...sections].join('\n')
 }

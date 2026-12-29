@@ -7,15 +7,16 @@ import { lirePlans, modifier } from './memoire'
 import { dessiner, dessinerBande } from './panneau'
 import { appliquer, cleDe, cocher, enTexte, estLecture, lireDemande, planVide, resumer, type Demande } from './regles'
 
-const VUE: Vue = { faitsOuverts: false, coteOuvert: false, estFerme: false }
+const VUE: Vue = { detailsOuverts: false, faitsOuverts: false, coteOuvert: false, estFerme: false, dernierCoche: null }
 const SANS_PLAN: Plan | null = null
 const AUCUN: Resume[] = []
 
 // Changer l'étiquette quand la forme change : elle écarte ce qu'une version d'avant a gardé.
 const planAffiche = atom({ plugin: 'avancement', key: 'plan' } as const, SANS_PLAN, { shape: 'plan-1' })
-const autres = atom({ plugin: 'avancement', key: 'autres' } as const, AUCUN, { shape: 'autres-1' })
-const vue = atom({ plugin: 'avancement', key: 'vue' } as const, VUE, { shape: 'vue-1' })
+const autres = atom({ plugin: 'avancement', key: 'autres' } as const, AUCUN, { shape: 'autres-2' })
+const vue = atom({ plugin: 'avancement', key: 'vue' } as const, VUE, { shape: 'vue-2' })
 const commits = atom({ plugin: 'avancement', key: 'commits' } as const, 0)
+const ouverture = atom({ plugin: 'avancement', key: 'ouverture' } as const, 0)
 const actif = { plugin: 'avancement', key: 'actif' } as const
 
 /** Affiche ce plan ; les autres chantiers du projet restent à un clic. */
@@ -35,17 +36,25 @@ async function recharger($: EngineInterface): Promise<Plan | null> {
   return plan
 }
 
-async function ouvrir($: EngineInterface): Promise<boolean> {
-  await update($, vue, avant => ({ ...avant, estFerme: false }))
+/** Ouvre le panneau, puis fait redessiner la ligne de résumé, qui s'efface s'il est à l'écran. */
+async function placer($: EngineInterface): Promise<boolean> {
   const { isPlaced } = await $.ui.open({ id: PANNEAU, title: TITRE })
+  await update($, ouverture, n => n + 1)
 
   return isPlaced
+}
+
+async function ouvrir($: EngineInterface): Promise<boolean> {
+  await update($, vue, avant => ({ ...avant, estFerme: false }))
+
+  return placer($)
 }
 
 async function choisir($: EngineInterface, cle: string): Promise<void> {
   const plans = await lirePlans($, await $.session.root())
   await afficher($, plans.find(plan => plan.cle === cle) ?? null, plans)
   await update($, commits, () => 0)
+  await update($, vue, avant => ({ ...avant, dernierCoche: null }))
 }
 
 /** La personne coche un point : le plan est gardé, et le modèle le saura à son prochain message. */
@@ -62,6 +71,7 @@ async function cocherPoint($: EngineInterface, id: string): Promise<void> {
   await update($, planAffiche, () => apres.plan)
   const point = apres.plan.points.find(un => un.id === id)
   if (point === undefined) return
+  await update($, vue, avant => ({ ...avant, dernierCoche: point.cocheDepuis === null ? null : id }))
   const geste = point.etat === 'fait' ? 'a coché « C’est fait » pour' : 'a annulé « C’est fait » pour'
   await $.session.append({
     message: {
@@ -99,7 +109,8 @@ async function ecrirePlan($: EngineInterface, demande: Demande): Promise<Reponse
   if ('erreur' in apres) return apres
   await afficher($, apres.plan, plans)
   await update($, commits, () => 0)
-  if (!(await read($, vue)).estFerme) void $.ui.open({ id: PANNEAU, title: TITRE })
+  await update($, vue, avant => ({ ...avant, dernierCoche: null }))
+  if (!(await read($, vue)).estFerme) void placer($)
 
   return { texte: enTexte(apres.plan, true) }
 }
@@ -109,7 +120,7 @@ export const register: Register = on => {
     await $.command.register({ name: COMMANDE, description: 'Montre où en est le plan et ce qui reste à faire' })
     await $.tool.register(OUTIL)
     const plan = await recharger($)
-    if (plan !== null && !(await read($, vue)).estFerme) void $.ui.open({ id: PANNEAU, title: TITRE })
+    if (plan !== null && !(await read($, vue)).estFerme) void placer($)
 
     return next(e)
   })
@@ -176,7 +187,11 @@ export const register: Register = on => {
 
   on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
     const plan = await read($, planAffiche)
-    if (e.props.hasSurvey || plan === null || plan.points.length === 0) return next(e)
+    const { estFerme } = await read($, vue)
+    // Lue pour redessiner la ligne quand le panneau vient d'être placé.
+    await read($, ouverture)
+    const estALEcran = (await $.ui.panes()).some(pane => pane.id === PANNEAU && pane.isPlaced && pane.isShown)
+    if (e.props.hasSurvey || (estALEcran && !estFerme)) return next(e)
 
     return dessinerBande($.ui.resolve(e), plan, () => void ouvrir($))
   })

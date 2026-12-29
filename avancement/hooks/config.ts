@@ -5,7 +5,7 @@ export const PANNEAU = 'avancement'
 export const TITRE = 'Avancement'
 export const PREFIXE = 'plan:'
 
-export const ETATS: readonly Etat[] = ['en_cours', 'a_toi', 'a_faire', 'en_attente', 'fait', 'de_cote']
+export const ETATS: readonly Etat[] = ['a_toi', 'en_cours', 'a_faire', 'en_attente', 'fait', 'de_cote']
 
 export const LIBELLES: Record<Etat, string> = {
   en_cours: 'En cours',
@@ -16,11 +16,15 @@ export const LIBELLES: Record<Etat, string> = {
   de_cote: 'Mis de côté',
 }
 
-export const SIGNES: Record<Etat, { signe: string; couleur: 'claude' | 'warning' | 'inactive' | 'merged' | 'success' }> = {
+/**
+ * Une couleur par état. VS Code peint « warning » comme du texte ordinaire et ne connaît pas « merged » :
+ * les noms simples (yellow, blue, magenta) y suivent les couleurs du terminal choisies par le thème.
+ */
+export const SIGNES: Record<Etat, { signe: string; couleur: 'claude' | 'yellow' | 'blue' | 'magenta' | 'inactive' | 'success' }> = {
   en_cours: { signe: '▶', couleur: 'claude' },
-  a_toi: { signe: '●', couleur: 'warning' },
-  a_faire: { signe: '○', couleur: 'inactive' },
-  en_attente: { signe: '◷', couleur: 'merged' },
+  a_toi: { signe: '●', couleur: 'yellow' },
+  a_faire: { signe: '○', couleur: 'blue' },
+  en_attente: { signe: '◷', couleur: 'magenta' },
   fait: { signe: '✓', couleur: 'success' },
   de_cote: { signe: '–', couleur: 'inactive' },
 }

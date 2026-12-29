@@ -1,6 +1,6 @@
 {
   "name": "avancement",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Panneau qui montre où en est le plan : ce qui est en cours, ce qui reste, et ce qui attend une action de ta part.",
   "license": "MIT",
   "author": { "name": "Andoromain" },
