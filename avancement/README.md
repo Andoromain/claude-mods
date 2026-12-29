@@ -22,4 +22,4 @@ Les plans sont gardés sur ta machine, par projet, dans la mémoire du mod. Clau
 
 ## État des essais
 
-Les tests automatiques passent et, dans un essai réel, Claude a créé puis mis à jour le plan de lui-même. L'affichage du panneau à l'écran reste à confirmer.
+Les tests automatiques passent et, dans un essai réel, Claude a créé puis mis à jour le plan de lui-même. Le panneau et la ligne de résumé s'affichent dans VS Code ; le terminal n'a pas été essayé.
