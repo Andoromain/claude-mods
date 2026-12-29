@@ -2,7 +2,7 @@ import type { ElementTable } from 'claude-code'
 
 import type { Etat, Plan, Point, Resume, Vue } from '../types'
 import { LIBELLES, SIGNES } from './config'
-import { apercu, avancee, nomDepot, parEtat, phrase, quand } from './regles'
+import { apercu, compter, nomDepot, parEtat, phrase, quand } from './regles'
 
 type Repliable = 'detailsOuverts' | 'faitsOuverts' | 'coteOuvert'
 
@@ -24,7 +24,8 @@ export type Donnees = {
 const pluriel = (n: number, mot: string): string => `${n} ${mot}${n > 1 ? 's' : ''}`
 
 /** Quel chantier, dans quel dépôt, noté quand : de quoi savoir si le plan est à jour. */
-function entete({ Box, Text, Link }: ElementTable, plan: Plan, commits: number, maintenant: number) {
+function entete({ Box, Text, Link, Progress }: ElementTable, plan: Plan, commits: number, maintenant: number) {
+  const { faits, total } = compter(plan)
   const origine = [nomDepot(plan.racine), plan.reference, `noté par Claude ${quand(plan.majA, maintenant)}`]
 
   return (
@@ -37,11 +38,17 @@ function entete({ Box, Text, Link }: ElementTable, plan: Plan, commits: number, 
         {plan.lien !== null && <Link href={plan.lien} label="Ouvrir le suivi" />}
       </Box>
       {commits > 0 && (
-        <Text size="caption" color="warning">
+        <Text size="caption" color="yellow">
           {`${pluriel(commits, 'commit')} depuis : le plan est peut-être en retard.`}
         </Text>
       )}
-      <Text size="footnote">{avancee(plan)}</Text>
+      <Progress
+        label="Étapes"
+        value={faits}
+        max={Math.max(1, total)}
+        valueText={`${pluriel(faits, 'faite')} sur ${pluriel(total, 'prévue')}`}
+        color={total > 0 && faits === total ? 'success' : 'claude'}
+      />
     </Box>
   )
 }
@@ -58,7 +65,8 @@ function lignePoint({ Box, Text, Button }: ElementTable, point: Point, etiquette
         <Box flexDirection="row" flexWrap="nowrap" gap={1} flexShrink={1} minWidth={0}>
           <Text color={couleur}>{signe}</Text>
           <Text weight={point.etat === 'en_cours' || point.etat === 'a_toi' ? 'semibold' : 'regular'} dimColor={estFini}>
-            {etiquette === null ? point.titre : `${etiquette} : ${point.titre}`}
+            {etiquette !== null && <Text color={couleur}>{`${etiquette} : `}</Text>}
+            {point.titre}
           </Text>
         </Box>
         {(point.etat === 'a_toi' || point.cocheDepuis !== null) && (
@@ -129,7 +137,7 @@ function section(table: ElementTable, plan: Plan, etat: Etat, actions: Actions) 
 
   return (
     <Box flexDirection="column" gap={etat === 'a_toi' || etat === 'en_cours' ? 1 : 0}>
-      <Text size="footnote" weight="semibold" color={etat === 'a_toi' ? 'warning' : undefined} dimColor={etat !== 'a_toi'}>
+      <Text size="footnote" weight="semibold" color={SIGNES[etat].couleur}>
         {`${LIBELLES[etat].toUpperCase()} · ${points.length}`}
       </Text>
       {points.map(point => lignePoint(table, point, null, actions))}
@@ -231,11 +239,14 @@ export function dessiner(table: ElementTable, donnees: Donnees, actions: Actions
 export function dessinerBande({ Box, Text, Button }: ElementTable, plan: Plan | null, ouvrir: () => void) {
   if (plan === null) return <Text dimColor>Avancement : aucun plan pour ce projet</Text>
 
+  const etat = apercu(plan)[0]?.etat ?? 'fait'
+
   return (
     <Box flexDirection="row" flexWrap="nowrap" gap={1} justifyContent="space-between">
       <Box flexShrink={1} minWidth={0}>
-        <Text color={parEtat(plan, 'a_toi').length > 0 ? 'warning' : undefined} wrap="truncate-end">
-          {`${phrase(plan)} · ${plan.titre}`}
+        <Text wrap="truncate-end">
+          <Text color={SIGNES[etat].couleur}>{`${SIGNES[etat].signe} ${phrase(plan)}`}</Text>
+          <Text dimColor>{` · ${plan.titre}`}</Text>
         </Text>
       </Box>
       <Box flexShrink={0}>

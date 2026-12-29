@@ -67,7 +67,10 @@ test('le plan écrit par l’outil se voit sur chaque surface', async ($, on) =>
     const ui = await $.ui.mount({ ...PANNEAU, surface })
     expect(await ui.find({ type: 'Text', text: /^À toi : Lancer les migrations$/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /^En cours : Filtre par module$/ })).toBeDefined()
-    expect(await ui.find({ type: 'Text', text: /1 étape faite sur 3 prévues/ })).toBeDefined()
+    expect(await ui.find({ text: /1 faite sur 3 prévues/ })).toBeDefined()
+    // Chaque état a sa couleur, et aucune que VS Code ne sait pas peindre.
+    expect((await ui.find({ type: 'Text', text: /^À toi : $/ }))?.props.color).toBe('yellow')
+    expect((await ui.find({ type: 'Text', text: /^En cours : $/ }))?.props.color).toBe('claude')
     expect(await ui.find({ type: 'Text', text: /projet · noté par Claude/ })).toBeDefined()
     expect(await ui.find({ type: 'Text', text: /%/ })).toBe(undefined)
     // Le détail attend un clic, et le terminé un second.
@@ -151,7 +154,7 @@ test('la ligne de résumé s’efface quand le panneau est à l’écran, et rev
   // Le banc d'essai n'a pas de geste « fermer » : le panneau quitte l'écran, puis la ligne est redessinée.
   vu.estOuvert = false
   await ui.redraw()
-  expect(await ui.find({ type: 'Text', text: /^À toi : Lancer les migrations · Contacts$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /^● À toi : Lancer les migrations · Contacts$/ })).toBeDefined()
   await ui.press({ key: 'voir' })
   expect(await ui.find({ type: 'Text', text: /À toi/ })).toBe(undefined)
   await ui.unmount()
