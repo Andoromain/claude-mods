@@ -2,6 +2,20 @@
 
 Mod Claude Code pour poser une question à **Codex** (OpenAI) ou à **Antigravity** (Google) sans quitter Claude Code. Il utilise les programmes `codex` et `agy` déjà installés et connectés sur ta machine, donc tes propres abonnements.
 
+## Prérequis
+
+- Linux (testé). macOS devrait convenir, mais n'a pas été essayé.
+- Codex CLI, connecté par `codex login`.
+- Antigravity CLI, connecté par `agy login`.
+
+Un seul des deux suffit : l'autre commande affichera une erreur.
+
+## Installation
+
+```
+/plugin install autres-agents --marketplace Andoromain/claude-mods
+```
+
 ## Utilisation
 
 ```
@@ -11,9 +25,27 @@ Mod Claude Code pour poser une question à **Codex** (OpenAI) ou à **Antigravit
 ```
 
 - Chaque agent garde le fil de la conversation pendant la session Claude. `--nouveau` en commence une autre.
-- Claude peut aussi les consulter **de lui-même**, avec l'outil `demander`, quand un second avis est utile : sécurité, architecture, données, bug difficile, relecture. Il peut confier une question différente à chacun, puis il fait la synthèse. Lui seul écrit le code.
-- Tu peux le lui demander : « demande l'avis de Codex et d'Antigravity, puis fais une synthèse ». Pour l'éviter : « sans consulter les autres agents ».
 - Une réponse peut prendre plusieurs minutes. Au bout de 10 minutes, l'agent est arrêté.
+
+## Claude les consulte de lui-même
+
+Claude reste l'agent principal. Il utilise l'outil `demander` quand un second avis change la décision :
+
+| Il consulte | Il ne consulte pas |
+| --- | --- |
+| Relecture de sécurité, code qui touche à l'argent, aux droits ou aux données | Question simple |
+| Choix d'architecture difficile à défaire | Petite modification |
+| Bug dont la cause reste incertaine après une première analyse | Recherche dans le code |
+
+Il peut interroger les deux en parallèle, avec une question différente pour chacun. Il vérifie leurs réponses, fait une seule synthèse et signale les désaccords. Lui seul modifie les fichiers.
+
+- Pour le demander : « demande l'avis de Codex et d'Antigravity, puis fais une synthèse ».
+- Pour l'éviter une fois : « sans consulter les autres agents ».
+- Pour l'arrêter : désactive le réglage « Claude consulte de lui-même ».
+
+### Avec Advisor
+
+Le mod ne remplace pas Advisor et ne le modifie pas. Advisor relit toute la conversation et vérifie l'approche de Claude. Codex et Antigravity voient seulement la question posée et les fichiers qu'ils ouvrent : c'est un regard extérieur, d'un autre fournisseur. Sur une tâche sensible, Claude peut utiliser les deux.
 
 ## Lecture seule
 
@@ -30,20 +62,6 @@ Ta question et les fichiers que l'agent ouvre partent chez OpenAI ou Google. Les
 
 Selon ton mode de permission, Claude Code demande ton accord avant que Claude utilise l'outil. En mode automatique, l'appel peut partir sans question.
 
-## Prérequis
-
-- Linux ou macOS.
-- Codex CLI, connecté par `codex login`.
-- Antigravity CLI, connecté par `agy login`.
-
-Un seul des deux suffit : l'autre commande affichera une erreur.
-
-## Installation
-
-```
-/plugin install autres-agents --marketplace Andoromain/claude-mods
-```
-
 ## Réglages
 
 | Réglage | Effet |
@@ -51,3 +69,15 @@ Un seul des deux suffit : l'autre commande affichera une erreur.
 | Claude consulte de lui-même | Activé par défaut. Désactivé : Claude ne consulte que si tu le demandes. |
 | Modèle Codex | Vide : le modèle de `~/.codex/config.toml`. L'effort de raisonnement vient toujours de ce fichier. |
 | Modèle Antigravity | Un nom donné par `agy models`. Vide : le modèle par défaut d'Antigravity. |
+
+## En cas de problème
+
+| Message | Que faire |
+| --- | --- |
+| `You've hit your usage limit` | Le quota de l'agent est épuisé : attends l'heure indiquée. Claude continue sans lui. |
+| `accès refusé (read_file)` | Antigravity a voulu lire un fichier protégé ou hors du dossier courant. Ouvre Claude Code dans le bon projet. |
+| Agent introuvable | Vérifie que `codex` ou `agy` est installé et connecté. |
+
+## État des essais
+
+Antigravity a été essayé de bout en bout. Pour Codex, le bac à sable en lecture seule est vérifié, mais une réponse complète passée par le mod reste à confirmer.
