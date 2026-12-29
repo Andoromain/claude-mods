@@ -1,0 +1,28 @@
+{
+  "name": "autres-agents",
+  "version": "0.1.0",
+  "description": "Pose une question à Codex ou à Antigravity sans quitter Claude Code. Claude peut aussi les consulter de lui-même pour un second avis. Lecture seule, avec tes propres abonnements.",
+  "license": "MIT",
+  "author": { "name": "Andoromain" },
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "usage_autonome": {
+      "type": "boolean",
+      "title": "Claude consulte de lui-même",
+      "description": "Claude demande un second avis sans attendre (sécurité, architecture, bug difficile). Désactivé : seulement si tu le demandes.",
+      "default": true
+    },
+    "modele_codex": {
+      "type": "string",
+      "title": "Modèle Codex",
+      "description": "Vide = celui de ton fichier ~/.codex/config.toml.",
+      "default": ""
+    },
+    "modele_antigravity": {
+      "type": "string",
+      "title": "Modèle Antigravity",
+      "description": "Un nom donné par « agy models ». Vide = celui d'Antigravity.",
+      "default": ""
+    }
+  }
+}

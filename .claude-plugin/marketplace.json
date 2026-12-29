@@ -24,6 +24,11 @@
       "name": "correcteur-francais",
       "source": "./correcteur-francais",
       "description": "Corrige le français de chaque message que tu écris à Claude : phrase corrigée et fautes expliquées, en tête de sa réponse."
+    },
+    {
+      "name": "autres-agents",
+      "source": "./autres-agents",
+      "description": "Pose une question à Codex ou à Antigravity sans quitter Claude Code. Claude peut aussi les consulter de lui-même pour un second avis. Lecture seule, avec tes propres abonnements."
     }
   ]
 }
