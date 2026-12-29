@@ -29,6 +29,11 @@
       "name": "autres-agents",
       "source": "./autres-agents",
       "description": "Pose une question à Codex ou à Antigravity sans quitter Claude Code. Claude peut aussi les consulter de lui-même pour un second avis. Lecture seule, avec tes propres abonnements."
+    },
+    {
+      "name": "avancement",
+      "source": "./avancement",
+      "description": "Panneau qui montre où en est le plan : ce qui est en cours, ce qui reste, et ce qui attend une action de ta part."
     }
   ]
 }
