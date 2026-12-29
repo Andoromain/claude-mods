@@ -80,4 +80,4 @@ Selon ton mode de permission, Claude Code demande ton accord avant que Claude ut
 
 ## État des essais
 
-Antigravity a été essayé de bout en bout. Pour Codex, le bac à sable en lecture seule est vérifié, mais une réponse complète passée par le mod reste à confirmer.
+Codex et Antigravity ont été essayés de bout en bout sous Linux : question, suite de la conversation et refus d'écriture.
