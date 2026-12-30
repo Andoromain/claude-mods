@@ -35,7 +35,7 @@ const duCollegue = (id: number, texte: string, extra: Partial<Brouillon> = {}): 
 function monde(on: On, memoire: Readonly<Record<string, unknown>> = {}) {
   const github = {
     appels: [] as string[][], corps: [] as string[], fil: [] as Commentaire[],
-    pendantVerification: (): unknown => undefined, gitEnPanne: false, attente: Promise.resolve(), estPrive: true, envoiEchoue: false, reponsePerdue: false, lectureEchoue: false, sansNotification: false,
+    pendantVerification: (): unknown => undefined, avantEcriture: (_: string): unknown => undefined, gitEnPanne: false, attente: Promise.resolve(), estPrive: true, envoiEchoue: false, reponsePerdue: false, lectureEchoue: false, sansNotification: false,
   }
   const vu = { envois: [] as Record<string, unknown>[], toasts: [] as string[], commandes: [] as Record<string, unknown>[], occupe: Promise.resolve(), minuteurs: 0, refus: null as string | null }
   const horloge = mock.clock(on, { now: Date.parse('2026-12-30T09:00:00Z') })
@@ -46,6 +46,7 @@ function monde(on: On, memoire: Readonly<Record<string, unknown>> = {}) {
     return (e.isVersioned === true ? garde : { value: garde.value }) as never
   })
   on('store.set', (_, e) => {
+    github.avantEcriture(e.key)
     const { version } = magasin.get(e.key) ?? { version: 0 }
     const attendue = (e as { ifVersion?: number }).ifVersion
     if (attendue !== undefined && attendue !== version) return { value: { isSet: false, version } } as never
@@ -465,7 +466,7 @@ const ecrire = (text: string, extra: { turnId?: string; kind?: 'sdk' | 'task-not
   ({ text, wait: false, origin: { kind: extra.kind ?? 'sdk' }, ...(extra.turnId === undefined ? {} : { turnId: extra.turnId }) }) as never
 const BLOQUE = /Bloqué par le mod binome/
 
-test('en manuel, le choix par défaut, rien n’est lu ni envoyé sans clic', async ($, on) => {
+test('sans choix de mode, rien n’est lu ni envoyé sans clic', async ($, on) => {
   const { github, vu, horloge, ecritures } = monde(on, { ...SUIVI, 'session:/projet': 'cette-session' })
   github.fil.push(duCollegue(5, 'Bonjour'))
   await $.session.start(DEPART)
@@ -834,4 +835,63 @@ test('un long message déjà lu se déplie en entier dans le panneau', async ($,
   await ui.press({ key: 'deplier-5' })
   expect(await ui.find({ type: 'Text', text: /LA-FIN/ })).toBe(undefined)
   await ui.unmount()
+})
+
+test('suivre un premier ticket passe en automatique, et le dit', async ($, on) => {
+  const { github, vu, horloge, magasin } = monde(on)
+  await $.session.start(DEPART)
+  const reponse = JSON.stringify(await $.command.run(taper('suivre 7')))
+  expect(reponse).toContain('Mode automatique')
+  expect(reponse).toContain('/binome manuel')
+  expect(magasin.get('auto:/projet')?.value).toBe(true)
+  const ui = await $.ui.mount(PANNEAU)
+  expect(await ui.find({ type: 'Text', text: /^Mode automatique$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /lit et répond sans clic/ })).toBeDefined()
+  github.fil.push(duCollegue(5, 'texte-attendu'))
+  await horloge.advance(60_000)
+  expect(vu.envois.length).toBe(1)
+  await ui.unmount()
+})
+
+test('créer un premier ticket passe aussi en automatique', async ($, on) => {
+  const { magasin } = monde(on)
+  await $.session.start(DEPART)
+  await $.command.run(taper('creer Contacts'))
+  expect(magasin.get('auto:/projet')).toBe(undefined)
+  const ui = await $.ui.mount(PANNEAU)
+  await ui.press({ key: 'creer' })
+  expect(magasin.get('auto:/projet')?.value).toBe(true)
+  await ui.unmount()
+})
+
+test('un ticket déjà suivi sans choix reste en manuel : la mise à jour ne change rien toute seule', async ($, on) => {
+  const { github, vu, horloge, magasin } = monde(on, SUIVI)
+  await $.session.start(DEPART)
+  github.fil.push(duCollegue(5, 'texte-attendu'))
+  await horloge.advance(60_000)
+  expect(vu.envois.length).toBe(0)
+  expect(magasin.get('auto:/projet')).toBe(undefined)
+  const ui = await $.ui.mount(PANNEAU)
+  expect(await ui.find({ type: 'Button', text: /Passer en automatique \(conseillé\)/ })).toBeDefined()
+  await ui.press({ key: 'mode' })
+  await ui.press({ key: 'mode' })
+  expect(await ui.find({ type: 'Button', text: /conseillé/ })).toBe(undefined)
+  await ui.unmount()
+})
+
+test('le mode manuel choisi est gardé en suivant un autre ticket', async ($, on) => {
+  const { magasin } = monde(on, { ...SUIVI, 'auto:/projet': false })
+  await $.session.start(DEPART)
+  const reponse = JSON.stringify(await $.command.run(taper('suivre https://github.com/compte/autre/issues/8')))
+  expect(reponse).toContain('Mode manuel')
+  expect(magasin.get('auto:/projet')?.value).toBe(false)
+})
+
+test('un choix manuel fait au même instant dans une autre session n’est pas écrasé', async ($, on) => {
+  const { github, magasin } = monde(on)
+  // L'autre session choisit « manuel » entre la lecture du choix et l'écriture du mode par défaut.
+  github.avantEcriture = cle => cle === 'auto:/projet' && magasin.set(cle, { value: false, version: 1 })
+  await $.session.start(DEPART)
+  expect(JSON.stringify(await $.command.run(taper('suivre 7')))).toContain('Mode manuel')
+  expect(magasin.get('auto:/projet')?.value).toBe(false)
 })

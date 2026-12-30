@@ -2,7 +2,9 @@
 
 Relie ton Claude Code à celui d'un collègue qui travaille sur le même projet. Les deux s'écrivent par un ticket (issue) d'un dépôt GitHub **privé** : qui fait quoi, sur quelle branche, dans quels fichiers, et des messages.
 
-En **mode manuel**, celui par défaut, le mod ne publie rien et ne donne à Claude aucun texte du collègue sans ton clic. En **mode automatique**, Claude lit et répond seul, et seuls les cas douteux t'attendent.
+En **mode automatique**, celui par défaut quand tu crées ou suis un ticket, Claude lit et répond seul, et seuls les cas douteux t'attendent. En **mode manuel**, le mod ne publie rien et ne donne à Claude aucun texte du collègue sans ton clic. `/binome manuel` y passe en une commande.
+
+Un ticket déjà suivi avant la version 0.4.0, sans mode choisi, reste en manuel : le panneau propose de passer en automatique.
 
 ## Il faut
 
@@ -56,8 +58,8 @@ Claude a trois outils : `preparer`, qui écrit un message, `chercher`, qui cherc
 
 ## Limites à connaître
 
-- **En automatique, une réponse peut partir avec une information que tu n'aurais pas donnée.** Claude connaît ta conversation, et la recherche de données de clients ne voit ni un nom ni une adresse. Sur un dossier sensible, reste en manuel.
-- Un programme que tu lances avec le SDK de Claude Code compte comme toi : son message lève aussi le blocage.
+- **En automatique, une réponse peut partir avec une information que tu n'aurais pas donnée.** Claude connaît ta conversation, et la recherche de données de clients ne voit ni un nom ni une adresse. Sur un dossier sensible, passe en manuel.
+- Un programme que tu lances avec le SDK de Claude Code compte comme toi : son message lève aussi le blocage, et il peut suivre un ticket en automatique.
 - Le blocage s'arrête à ton message suivant, mais le texte du collègue reste dans la conversation de Claude.
 - **Le mod contrôle ses propres chemins, pas les autres outils.** Claude a pour consigne de ne pas lire ni écrire dans le ticket avec `gh` ou un navigateur, mais le mod ne l'en empêche pas. Tes règles de permission le peuvent.
 - **Un message transmis peut contenir une demande piégée.** Il est présenté comme un avis à vérifier, ce qui réduit le risque sans l'annuler. Lis-le avant de le transmettre, surtout en mode auto.

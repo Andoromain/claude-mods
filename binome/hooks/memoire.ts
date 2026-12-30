@@ -82,9 +82,24 @@ export async function reserverNotifications($: EngineInterface, canal: Canal, cl
   throw new Error(OCCUPE)
 }
 
-/** Le mode choisi pour ce projet, commun à toutes les sessions de la machine. Manuel par défaut. */
+/** Le mode choisi pour ce projet, commun à toutes les sessions de la machine ; null = pas encore de choix. */
+export async function lireChoixMode($: EngineInterface): Promise<boolean | null> {
+  const choix = await $.store.get(`auto:${await $.session.root()}`)
+
+  return typeof choix === 'boolean' ? choix : null
+}
+
+/** Automatique seulement s'il a été choisi ou posé en suivant un ticket : sans choix, un clic par message. */
 export async function lireMode($: EngineInterface): Promise<boolean> {
-  return (await $.store.get(`auto:${await $.session.root()}`)) === true
+  return (await lireChoixMode($)) === true
+}
+
+/** Pose l'automatique si aucun mode n'est choisi ; un choix fait au même instant dans une autre session l'emporte. */
+export async function poserModeParDefaut($: EngineInterface): Promise<boolean> {
+  const cle = `auto:${await $.session.root()}`
+  const { value, version } = await $.store.get(cle, { isVersioned: true })
+
+  return typeof value !== 'boolean' && (await $.store.set(cle, true, { ifVersion: version })).isSet
 }
 
 export async function retenirMode($: EngineInterface, estAutomatique: boolean): Promise<void> {

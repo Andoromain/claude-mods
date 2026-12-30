@@ -1,7 +1,7 @@
 {
   "name": "binome",
-  "version": "0.3.1",
-  "description": "Relie ton Claude à celui d'un collègue par un ticket GitHub privé : qui fait quoi, et des messages. Un clic par message, ou un mode automatique où seuls les cas douteux attendent.",
+  "version": "0.4.0",
+  "description": "Relie ton Claude à celui d'un collègue par un ticket GitHub privé : qui fait quoi, et des messages. Ton Claude lit et répond seul, les cas douteux attendent ton clic ; ou un clic par message, au choix.",
   "license": "MIT",
   "author": { "name": "Andoromain" },
   "types": "./types/index.d.ts",

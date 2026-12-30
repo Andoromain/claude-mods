@@ -5,7 +5,7 @@ import type { Brouillon, Canal, Creation, Decision, Etat, Message, Traites } fro
 import { annoncerLecture, lireAutomate, oublierLecture, rendreEnvoi, reserverEnvoi } from './garde'
 import { ECHANGES_MAX, LIMITES, PANNEAU, RELEVE_MS, TITRE } from './config'
 import { creerTicket, lireDepot, lireTicketGithub, messageErreur, publier, releverMessages } from './github'
-import { aLaMain, changerTraites, lireCanal, lireMode, lirePublies, lireTraites, memeCanal, noterPublie, prendreLaMain, reserverNotifications, retenirCanal, retenirMode } from './memoire'
+import { aLaMain, changerTraites, lireCanal, lireChoixMode, lireMode, lirePublies, lireTraites, memeCanal, noterPublie, poserModeParDefaut, prendreLaMain, reserverNotifications, retenirCanal, retenirMode } from './memoire'
 import { notifier } from './notification'
 import { raisonsDeRetenir, repere } from './prudence'
 import { aLireSeul, aTraiter, decisionDe, derniereMaj, enlever, estAbandonne, estPourSession, fusionner, lireDemande, lireTicket, poser, pourTransmettre } from './regles'
@@ -13,13 +13,13 @@ import { empreinteDe, ligne, nomSur, rediger } from './texte'
 
 export type Reglages = { nom: string; depot: string }
 
-const VIDE: Etat = { estAutomatique: false, canal: null, nom: '', messages: [], traites: {}, publies: {}, erreur: null }
+const VIDE: Etat = { estAutomatique: false, aChoisiMode: false, canal: null, nom: '', messages: [], traites: {}, publies: {}, erreur: null }
 const AUCUN: Brouillon[] = []
 const SANS_CREATION: Creation | null = null
 const AUCUN_DEPLIE: number[] = []
 
 // Changer l'étiquette quand la forme change : elle écarte ce qu'une version d'avant a gardé.
-const etat = atom({ plugin: 'binome', key: 'etat' } as const, VIDE, { shape: 'etat-3' })
+const etat = atom({ plugin: 'binome', key: 'etat' } as const, VIDE, { shape: 'etat-4' })
 const brouillons = atom({ plugin: 'binome', key: 'brouillons' } as const, AUCUN, { shape: 'brouillons-3' })
 const creation = atom({ plugin: 'binome', key: 'creation' } as const, SANS_CREATION, { shape: 'creation-1' })
 const estFerme = atom({ plugin: 'binome', key: 'estFerme' } as const, false)
@@ -139,8 +139,9 @@ async function releverUneFois($: EngineInterface): Promise<Etat> {
     await entretenir($, canal)
     const recus = await releverMessages($, canal, derniereMaj(avant.messages))
     await retirerArrives($, canal, recus)
-    const [traites, publies, estAutomatique] = [await lireTraites($, canal), await lirePublies($, canal), await lireMode($)]
-    const apres = await update($, etat, changerSiMeme(un => ({ messages: fusionner(un.messages, recus), traites, publies, estAutomatique, erreur: null })))
+    const [traites, publies, choix] = [await lireTraites($, canal), await lirePublies($, canal), await lireChoixMode($)]
+    const mode = { estAutomatique: choix === true, aChoisiMode: choix !== null }
+    const apres = await update($, etat, changerSiMeme(un => ({ ...mode, messages: fusionner(un.messages, recus), traites, publies, erreur: null })))
     await annoncerNouveaux($, canal, avant, apres)
     enFond($, 'lecture', lireSeul($, apres))
 
@@ -187,8 +188,8 @@ async function lireNom($: EngineInterface, choisi: string): Promise<string> {
 
 async function suivre($: EngineInterface, canal: Canal, reglages: Reglages): Promise<void> {
   const nom = await lireNom($, reglages.nom)
-  const [traites, publies, estAutomatique] = [await lireTraites($, canal), await lirePublies($, canal), await lireMode($)]
-  await update($, etat, avant => ({ canal, nom, estAutomatique, traites, publies, erreur: null, messages: memeCanal(avant.canal, canal) ? avant.messages : [] }))
+  const [traites, publies, choix] = [await lireTraites($, canal), await lirePublies($, canal), await lireChoixMode($)]
+  await update($, etat, avant => ({ canal, nom, estAutomatique: choix === true, aChoisiMode: choix !== null, traites, publies, erreur: null, messages: memeCanal(avant.canal, canal) ? avant.messages : [] }))
   demarrer($)
 }
 
@@ -208,13 +209,20 @@ export async function charger($: EngineInterface, reglages: Reglages): Promise<v
   await update($, etat, () => VIDE)
 }
 
+const direMode = (estAutomatique: boolean): string =>
+  estAutomatique
+    ? 'Mode automatique : Claude lit les messages et répond sans clic. Les cas douteux attendent dans le panneau. Pour un clic à chaque message : /binome manuel'
+    : 'Mode manuel : un clic pour chaque message.'
+
 async function retenir($: EngineInterface, canal: Canal, reglages: Reglages): Promise<string> {
   await retenirCanal($, canal)
+  // Suivre un ticket est un geste de la personne : sans choix de sa part, c'est l'automatique, et on le lui dit.
+  if (await poserModeParDefaut($)) await prendreLaMain($)
   await suivre($, canal, reglages)
   await ouvrir($)
 
   // Sans le titre : Claude lit la réponse d'une commande, et le collègue peut écrire le titre.
-  return `Ce projet suit le ticket https://github.com/${canal.depot}/issues/${canal.numero}`
+  return `Ce projet suit le ticket https://github.com/${canal.depot}/issues/${canal.numero}\n${direMode(await lireMode($))}`
 }
 
 export async function commandeSuivre($: EngineInterface, args: string, reglages: Reglages): Promise<string> {
@@ -277,12 +285,10 @@ export async function choisirMode($: EngineInterface, estAutomatique: boolean): 
   if ((await read($, etat)).canal === null) return 'Aucun ticket suivi pour ce projet : commence par /binome creer ou /binome suivre.'
   await retenirMode($, estAutomatique)
   if (estAutomatique) await prendreLaMain($)
-  await update($, etat, un => ({ ...un, estAutomatique }))
+  await update($, etat, un => ({ ...un, estAutomatique, aChoisiMode: true }))
   enFond($, 'relève', relever($))
 
-  return estAutomatique
-    ? 'Mode automatique : Claude lit les messages et répond sans clic. Les cas douteux attendent dans le panneau.'
-    : 'Mode manuel : un clic pour chaque message.'
+  return direMode(estAutomatique)
 }
 
 /** L'outil de Claude. En mode manuel, ou au moindre doute, un brouillon que seul un clic envoie. */
