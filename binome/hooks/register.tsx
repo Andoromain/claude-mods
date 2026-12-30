@@ -3,6 +3,7 @@ import type { EngineInterface, PromptOrigin, Register } from 'claude-code'
 import {
   annulerCreation,
   charger,
+  choisirMode,
   commandeCreer,
   commandeQuitter,
   commandeSuivre,
@@ -22,10 +23,14 @@ import {
   transmettre,
 } from './canal'
 import type { Reglages } from './canal'
-import { AIDE, COMMANDE, CONSIGNE, LIRE, OUTIL_LIRE, OUTIL_PREPARER, PANNEAU, PREPARER } from './config'
-import { fichiersSuivis, messageErreur } from './github'
+import { AIDE, CHERCHER, COMMANDE, CONSIGNE, CONSIGNE_AUTOMATIQUE, CONSIGNE_MANUELLE, LIRE, OUTIL_CHERCHER, OUTIL_LIRE, OUTIL_PREPARER, PANNEAU, PREPARER } from './config'
+import { jugerTour, lireAutomate, noterAutreMessage, noterMessagePersonne, refuserOutil } from './garde'
+import { chercherDansLeCode, fichiersSuivis, messageErreur } from './github'
+import { prendreLaMain } from './memoire'
 import { dessiner } from './panneau'
+import { REFUS } from './prudence'
 import { pourLire } from './regles'
+import { ligne } from './texte'
 
 const SANS_CANAL = "Aucun ticket suivi pour ce projet. L'utilisateur peut taper /binome creer <titre> ou /binome suivre <numéro>."
 
@@ -37,11 +42,19 @@ const PERSONNE: ReadonlySet<PromptOrigin['kind']> = new Set(['composer', 'bridge
 
 const reglage = (valeur: unknown): string => (typeof valeur === 'string' ? valeur.trim() : '')
 
-async function commande($: EngineInterface, args: string, reglages: Reglages): Promise<string> {
+async function commande($: EngineInterface, args: string, reglages: Reglages, estAtteste: boolean): Promise<string> {
   const [verbe = '', ...reste] = args.trim().split(/\s+/)
   const suite = reste.join(' ')
   if (verbe === 'creer' || verbe === 'créer') return commandeCreer($, suite, reglages)
   if (verbe === 'suivre') return commandeSuivre($, suite, reglages)
+  if (verbe === 'auto') {
+    // « sdk » peut être un programme : le mode automatique ne s'active alors que par le bouton.
+    if (estAtteste) return choisirMode($, true)
+    await ouvrir($)
+
+    return 'Clique « Passer en automatique » dans le panneau « Binôme » pour confirmer.'
+  }
+  if (verbe === 'manuel') return choisirMode($, false)
   if (verbe === 'quitter') return commandeQuitter($)
   if (verbe !== '') return AIDE
 
@@ -51,16 +64,17 @@ async function commande($: EngineInterface, args: string, reglages: Reglages): P
   const actuel = await relever($)
   if (actuel.canal === null) return `Aucun ticket suivi pour ce projet.\n${AIDE}`
 
-  return estPlace ? 'Panneau « Binôme » ouvert.' : pourLire(actuel, await lireBrouillons($), [])
+  return estPlace ? 'Panneau « Binôme » ouvert.' : pourLire(actuel, await lireBrouillons($), [], await $.session.id())
 }
 
 export const register: Register = (on, options) => {
   const reglages: Reglages = { nom: reglage(options?.nom), depot: reglage(options?.depot) }
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: COMMANDE, description: 'Messages avec le Claude de ton collègue', argumentHint: '[creer [compte/depot] <titre> | suivre <n°> | quitter]' })
+    await $.command.register({ name: COMMANDE, description: 'Messages avec le Claude de ton collègue', argumentHint: '[creer [compte/depot] <titre> | suivre <n°> | auto | manuel | quitter]' })
     await $.tool.register(LIRE)
     await $.tool.register(PREPARER)
+    await $.tool.register(CHERCHER)
     await recuperer($)
     await charger($, reglages)
 
@@ -69,15 +83,49 @@ export const register: Register = (on, options) => {
 
   on('prompt.compose', async ($, e, next) => {
     const compose = await next(e)
-    if (!e.tools.includes(OUTIL_PREPARER) || (await lireEtat($)).canal === null) return compose
+    const { canal, estAutomatique } = await lireEtat($)
+    if (!e.tools.includes(OUTIL_PREPARER) || canal === null) return compose
+    const text = `${CONSIGNE}\n${estAutomatique ? CONSIGNE_AUTOMATIQUE : CONSIGNE_MANUELLE}`
 
-    return { ...compose, sections: [...compose.sections, { id: 'binome:consigne', text: CONSIGNE, scope: 'session' }] }
+    return { ...compose, sections: [...compose.sections, { id: 'binome:consigne', text, scope: 'session' }] }
   })
+
+  // La personne écrit : elle reprend la main, et cette session devient celle qui lit les messages.
+  on('prompt.submit', async ($, e, next) => {
+    if (PERSONNE.has(e.origin.kind) && e.isMeta !== true) {
+      await noterMessagePersonne($, e.text, e.command !== undefined)
+      await prendreLaMain($)
+    } else await noterAutreMessage($, e.text)
+
+    return next(e)
+  })
+
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined) await jugerTour($, e.text)
+
+    return next(e)
+  })
+
+  // La garde. Si elle échoue, l'outil est refusé : jamais l'inverse.
+  on('tool.call', async ($, e, next) => {
+    if (e.agentId !== undefined) return next(e)
+    const refus = await refuserOutil($, e.tool, (e as { file_path?: unknown }).file_path)
+
+    return refus === null ? next(e) : { deny: refus }
+  }).catch(($, e, next) => (next.called ? next(e) : { deny: REFUS }))
+
+  // Ce mode ne montre l'outil qu'à une garde qui le nomme ; les outils qu'il lance passent par celle du dessus.
+  // Absent des types de cette version, d'où la conversion.
+  on('tool.call', { tool: 'REPL' as 'Bash' }, async ($, e, next) => {
+    const refus = e.agentId === undefined ? await refuserOutil($, 'REPL', undefined) : null
+
+    return refus === null ? next(e) : { deny: refus }
+  }).catch(($, e, next) => (next.called ? next(e) : { deny: REFUS }))
 
   on('command.run', { command: COMMANDE }, async ($, e) => {
     if (!PERSONNE.has(e.origin.kind)) return { text: `Cette commande doit être tapée par une personne (origine reçue : ${e.origin.kind}).` }
     try {
-      return { text: await commande($, e.args, reglages) }
+      return { text: await commande($, e.args, reglages, e.origin.kind !== 'sdk') }
     } catch (erreur) {
       return { text: `Binôme : ${messageErreur(erreur)}` }
     }
@@ -88,13 +136,21 @@ export const register: Register = (on, options) => {
 
     if (actuel.canal === null) return { result: SANS_CANAL }
 
-    return { result: pourLire(actuel, await lireBrouillons($), await fichiersSuivis($)) }
+    return { result: pourLire(actuel, await lireBrouillons($), await fichiersSuivis($), await $.session.id(), (await lireAutomate($)).attendus.map(({ jeton }) => jeton)) }
   })
 
   on('tool.run', { tool: OUTIL_PREPARER }, async ($, e) => {
     const reponse = await preparer($, e)
 
     return 'erreur' in reponse ? { deny: `Rien de préparé : ${reponse.erreur}` } : { result: reponse.texte }
+  })
+
+  on('tool.run', { tool: OUTIL_CHERCHER }, async ($, e) => {
+    const { motif, chemin } = e as { motif?: unknown; chemin?: unknown }
+    const cherche = ligne(motif, 200)
+    if (typeof motif !== 'string' || motif.trim() === '' || cherche === null) return { deny: '« motif » est vide.' }
+
+    return { result: await chercherDansLeCode($, motif.slice(0, 200), ligne(chemin, 300)) }
   })
 
   on('ui.close', { id: PANNEAU }, async ($, e, next) => {
@@ -108,7 +164,7 @@ export const register: Register = (on, options) => {
 
     return dessiner(
       $.ui.resolve(e),
-      { etat: await lireEtat($), creation: await lireCreation($), brouillons: await lireBrouillons($), maintenant: await $.clock.now() },
+      { etat: await lireEtat($), creation: await lireCreation($), brouillons: await lireBrouillons($), automate: await lireAutomate($), session: await $.session.id(), maintenant: await $.clock.now() },
       {
         envoyer: cle => agir(envoyer($, cle)),
         supprimer: cle => agir(supprimer($, cle)),
@@ -118,6 +174,7 @@ export const register: Register = (on, options) => {
         creer: id => agir(creer($, id, reglages)),
         annulerCreation: id => agir(annulerCreation($, id)),
         relever: () => agir(relever($)),
+        choisirMode: estAutomatique => agir(choisirMode($, estAutomatique)),
       },
     )
   })

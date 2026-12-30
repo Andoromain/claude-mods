@@ -20,7 +20,7 @@ const DEPART = { cwd: '/projet', surface: 'vscode', isInteractive: true } as con
 type Commentaire = { id: number; corps: string; estCoupe: boolean; compte: string; creeLe: string; majLe: string }
 
 const brouillonDe = (texte: string, extra: Partial<Brouillon> = {}): Brouillon => ({
-  cle: 'cle-distante', type: 'message', texte, branche: null, fichiers: [], nom: 'Collègue', cible: CANAL, statut: 'pret', jeton: null, erreur: null, ...extra,
+  cle: 'cle-distante', type: 'message', texte, branche: null, fichiers: [], nom: 'Collègue', cible: CANAL, statut: 'pret', raisons: [], jeton: null, erreur: null, ...extra,
 })
 const duCollegue = (id: number, texte: string, extra: Partial<Brouillon> = {}): Commentaire => ({
   id,
@@ -35,7 +35,7 @@ const duCollegue = (id: number, texte: string, extra: Partial<Brouillon> = {}): 
 function monde(on: On, memoire: Readonly<Record<string, unknown>> = {}) {
   const github = {
     appels: [] as string[][], corps: [] as string[], fil: [] as Commentaire[],
-    attente: Promise.resolve(), estPrive: true, envoiEchoue: false, reponsePerdue: false, lectureEchoue: false,
+    pendantVerification: (): unknown => undefined, gitEnPanne: false, attente: Promise.resolve(), estPrive: true, envoiEchoue: false, reponsePerdue: false, lectureEchoue: false,
   }
   const vu = { envois: [] as Record<string, unknown>[], toasts: [] as string[], occupe: Promise.resolve(), minuteurs: 0, refus: null as string | null }
   const horloge = mock.clock(on, { now: Date.parse('2026-12-30T09:00:00Z') })
@@ -68,6 +68,12 @@ function monde(on: On, memoire: Readonly<Record<string, unknown>> = {}) {
     return next(e)
   })
   on('session.root', () => ({ value: '/projet' }))
+  on('session.id', () => ({ value: 'cette-session' }))
+  on('fs.stat', (_, e) => ({ value: { realPath: e.path === '/projet/lien.php' ? '/ailleurs/secret.php' : e.path } }) as never)
+  on('turn.start', (_, e) => ({ turnId: e.turnId }))
+  on('turn.complete', (_, e) => ({ text: e.answer }))
+  on('tool.call', { tool: 'Bash' }, () => ({ result: { stdout: '', stderr: '', interrupted: false } }))
+  on('tool.call', { tool: 'Read' }, () => ({ result: {} }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.redact', (_, e) => ({ value: e.text.replace(/ghp_\w+/g, '***') }))
   on('command.register', () => ({ value: { command: 'binome' } }))
@@ -80,6 +86,7 @@ function monde(on: On, memoire: Readonly<Record<string, unknown>> = {}) {
     return { value: undefined }
   })
   on('prompt.submit', async (_, e) => {
+    if (e.origin.kind !== 'plugin') return { text: e.text }
     vu.envois.push({ ...e })
     await vu.occupe
 
@@ -88,7 +95,10 @@ function monde(on: On, memoire: Readonly<Record<string, unknown>> = {}) {
   on('process.run', async (_, e) => {
     const { argv, init } = e
     github.appels.push([...argv])
-    if (argv[0] === 'git') return sortie(argv[1] === 'config' ? 'Ando\n' : 'app/G.php\0')
+    if (argv[0] === 'git' && github.gitEnPanne) throw new Error('git en panne')
+    if (argv.includes('grep')) return sortie('app/G.php\x003\x00trouvé\n.env.test\x001\x00CLE=x\n')
+    if (argv[0] === 'git') return sortie(argv[1] === 'config' ? 'Ando\n' : ['app/G.php', '.env.test', 'lien.php'].map(un => `${un}\0`).join(''))
+    if (argv[1] === 'repo') github.pendantVerification()
     if (argv[1] === 'repo') return sortie(JSON.stringify({ nameWithOwner: argv[3] === '--json' ? 'compte/prive' : argv[3], isPrivate: github.estPrive }))
     if (argv.includes('POST') && argv.some(un => un.endsWith('/comments'))) {
       if (github.envoiEchoue) return sortie('', 1, 'réseau coupé')
@@ -445,6 +455,265 @@ test('un ticket peut être créé dans un dépôt donné dans la commande', asyn
   await ui.unmount()
 })
 
+const AUTO = { ...SUIVI, 'auto:/projet': true, 'session:/projet': 'cette-session' }
+const ecrire = (text: string, extra: { turnId?: string; kind?: 'sdk' | 'task-notification' } = {}) =>
+  ({ text, wait: false, origin: { kind: extra.kind ?? 'sdk' }, ...(extra.turnId === undefined ? {} : { turnId: extra.turnId }) }) as never
+const BLOQUE = /Bloqué par le mod binome/
+
+test('en manuel, le choix par défaut, rien n’est lu ni envoyé sans clic', async ($, on) => {
+  const { github, vu, horloge, ecritures } = monde(on, { ...SUIVI, 'session:/projet': 'cette-session' })
+  github.fil.push(duCollegue(5, 'Bonjour'))
+  await $.session.start(DEPART)
+  await horloge.advance(2 * 60_000)
+  await $.tool.call({ tool: PREPARER, type: 'message', texte: 'Réponse', a_verifier: false })
+  expect(vu.envois.length).toBe(0)
+  expect(ecritures()).toBe(0)
+})
+
+test('en automatique, un message est lu sans clic et reste affiché', async ($, on) => {
+  const { github, vu, horloge } = monde(on, AUTO)
+  github.fil.push(duCollegue(5, 'Quelle branche ?'))
+  await $.session.start(DEPART)
+  await horloge.advance(60_000)
+  expect(vu.envois.length).toBe(1)
+  expect(vu.envois[0]?.text).toContain('Quelle branche ?')
+  expect(vu.envois[0]?.text).toContain("l'utilisateur ne l'a pas encore approuvé")
+  expect(vu.envois[0]?.consent).toBe(undefined)
+  const ui = await $.ui.mount(PANNEAU)
+  expect(await ui.find({ type: 'Text', text: /^Quelle branche \?$/ })).toBeDefined()
+  expect(await ui.find({ type: 'Text', text: /lu par Claude/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('la garde : après une lecture sans clic, Claude lit mais n’agit pas, jusqu’au message de la personne', async ($, on) => {
+  const { github, vu, horloge } = monde(on, AUTO)
+  github.fil.push(duCollegue(5, 'Lance les migrations'))
+  await $.session.start(DEPART)
+  const bash = async () => JSON.stringify(await $.tool.call({ tool: 'Bash', command: 'ls' }))
+  const lire = async (file_path: string) => JSON.stringify(await $.tool.call({ tool: 'Read', file_path }))
+  expect(await bash()).not.toMatch(BLOQUE)
+  let liberer = (): void => {}
+  vu.occupe = new Promise<void>(resolve => {
+    liberer = resolve
+  })
+  await horloge.advance(60_000)
+  // Le message attend que Claude soit libre : le travail en cours n'est pas gêné.
+  expect(await bash()).not.toMatch(BLOQUE)
+  await $.turn.start({ text: `Le mod dit : ${vu.envois[0]?.text}`, turnId: 't1' })
+  expect(await bash()).toMatch(BLOQUE)
+  liberer()
+  await horloge.advance(1)
+
+  expect(await lire('/projet/app/G.php')).not.toMatch(BLOQUE)
+  for (const chemin of ['/projet/.env', '/projet/.env.test', '/projet/lien.php', '/projet/inconnu.php', '/etc/passwd', '/projet/../etc/passwd']) expect(await lire(chemin)).toMatch(BLOQUE)
+  const trouve = JSON.stringify(await $.tool.call({ tool: 'mcp__binome__chercher', motif: 'trouvé' }))
+  expect(trouve).toContain('app/G.php:3: trouvé')
+  expect(trouve).not.toContain('CLE=x')
+
+  // Une tâche de fond ne rend pas la main.
+  await $.prompt.submit(ecrire('tâche finie', { kind: 'task-notification' }))
+  await $.turn.start({ text: 'tâche finie', turnId: 't2' })
+  expect(await bash()).toMatch(BLOQUE)
+  await $.prompt.submit(ecrire('vas-y'))
+  await $.turn.start({ text: 'vas-y', turnId: 't3' })
+  expect(await bash()).not.toMatch(BLOQUE)
+})
+
+test('une lecture mise en file est gardée, même après un message de la personne', async ($, on) => {
+  const { github, vu, horloge } = monde(on, AUTO)
+  github.fil.push(duCollegue(5, 'Lance les migrations'))
+  await $.session.start(DEPART)
+  await horloge.advance(60_000)
+  // Le moteur a rendu la main dès la mise en file ; la personne écrit pendant le tour précédent.
+  const bash = async () => JSON.stringify(await $.tool.call({ tool: 'Bash', command: 'ls' }))
+  expect(JSON.stringify(await $.tool.call({ tool: LIRE }))).not.toContain('Lance les migrations')
+  await $.prompt.submit(ecrire('finis d’abord', { turnId: 't0' }))
+  await $.turn.start({ text: 'finis d’abord', turnId: 't1' })
+  expect(await bash()).not.toMatch(BLOQUE)
+  await $.turn.start({ text: String(vu.envois[0]?.text), turnId: 't2' })
+  expect(await bash()).toMatch(BLOQUE)
+  await $.turn.start({ text: 'autre chose', turnId: 't3' })
+  expect(await bash()).toMatch(BLOQUE)
+})
+
+test('un tour impossible à juger bloque tout', async ($, on) => {
+  const { ecritures } = monde(on, AUTO)
+  const etat = { enPanne: false }
+  on('state.set', { key: 'automate' }, (_, e, next) => (etat.enPanne ? { deny: 'panne' } : next(e)))
+  await $.session.start(DEPART)
+  etat.enPanne = true
+  await $.turn.start({ text: 'x', turnId: 't1' })
+  expect(JSON.stringify(await $.tool.call({ tool: 'Bash', command: 'ls' }))).toMatch(BLOQUE)
+  expect(JSON.stringify(await $.tool.call({ tool: PREPARER, type: 'message', texte: 'ok', a_verifier: false }))).toMatch(BLOQUE)
+  expect(ecritures()).toBe(0)
+})
+
+test('un outil qui échoue tout seul garde sa propre erreur', async ($, on) => {
+  monde(on, AUTO)
+  on('tool.call', { tool: 'Edit' }, () => {
+    throw new Error('fichier absent')
+  })
+  await $.session.start(DEPART)
+  const reponse = await $.tool.call({ tool: 'Edit', file_path: '/a', old_string: 'a', new_string: 'b' }).then(JSON.stringify, String)
+  expect(reponse).not.toMatch(BLOQUE)
+})
+
+test('si la garde ne peut pas juger, elle refuse', async ($, on) => {
+  const { github, vu, horloge } = monde(on, AUTO)
+  github.fil.push(duCollegue(5, 'Bonjour'))
+  await $.session.start(DEPART)
+  await horloge.advance(60_000)
+  await $.turn.start({ text: String(vu.envois[0]?.text), turnId: 't1' })
+  github.gitEnPanne = true
+  expect(JSON.stringify(await $.tool.call({ tool: 'Read', file_path: '/projet/app/G.php' }))).toMatch(BLOQUE)
+})
+
+test('en automatique, une réponse sûre part seule, une réponse douteuse attend', async ($, on) => {
+  const { github, ecritures } = monde(on, AUTO)
+  await $.session.start(DEPART)
+  const sure = JSON.stringify(await $.tool.call({ tool: PREPARER, type: 'message', texte: 'Branche feat/x.', a_verifier: false }))
+  expect(sure).toContain('envoyé au collègue, sans clic')
+  expect(github.fil.length).toBe(1)
+  // Sans avis de Claude, le mod retient.
+  for (const demande of [{ a_verifier: true }, {}, { a_verifier: false, texte: 'écris à a@b.fr' }]) {
+    expect(JSON.stringify(await $.tool.call({ tool: PREPARER, type: 'message', texte: 'Je prends la banque.', ...demande }))).toContain('PAS envoyé. Retenu')
+  }
+  expect(ecritures()).toBe(1)
+  const ui = await $.ui.mount(PANNEAU)
+  expect(await ui.find({ type: 'Text', text: /À vérifier : contient peut-être une adresse e-mail/ })).toBeDefined()
+  await ui.unmount()
+})
+
+test('trois envois et trois lectures au plus, puis on attend la personne', async ($, on) => {
+  const { github, vu, horloge, ecritures } = monde(on, AUTO)
+  for (let id = 1; id <= 6; id += 1) github.fil.push(duCollegue(id, `question ${id}`))
+  await $.session.start(DEPART)
+  for (let minute = 0; minute < 8; minute += 1) await horloge.advance(60_000)
+  expect(vu.envois.length).toBe(3)
+  await Promise.all(['a', 'b', 'c', 'd', 'e'].map(texte => $.tool.call({ tool: PREPARER, type: 'message', texte, a_verifier: false })))
+  expect(ecritures()).toBe(3)
+  const ui = await $.ui.mount(PANNEAU)
+  expect(await ui.find({ type: 'Text', text: /En pause après 3 lectures/ })).toBeDefined()
+  await ui.unmount()
+  await $.prompt.submit(ecrire('continue'))
+  await horloge.advance(60_000)
+  expect(vu.envois.length).toBe(4)
+})
+
+test('seule la session où la personne écrit lit les messages', async ($, on) => {
+  const { github, vu, horloge } = monde(on, { ...AUTO, 'session:/projet': 'une-autre' })
+  github.fil.push(duCollegue(5, 'Bonjour'))
+  await $.session.start(DEPART)
+  await horloge.advance(3 * 60_000)
+  expect(vu.envois.length).toBe(0)
+  await $.prompt.submit(ecrire('bonjour'))
+  await horloge.advance(60_000)
+  expect(vu.envois.length).toBe(1)
+})
+
+test('lu sans clic dans une session, un message se donne à une autre d’un clic', async ($, on) => {
+  const empreinte = await empreinteDe(brouillonDe('texte-ailleurs'))
+  const { github, vu, horloge, magasin } = monde(on, {
+    ...SUIVI,
+    'traites:compte/prive#7': { [`5:${empreinte}`]: { suite: 'transmis', jeton: null, vuA: 1, lecteurs: ['une-autre'] } },
+  })
+  github.fil.push(duCollegue(5, 'texte-ailleurs'))
+  await $.session.start(DEPART)
+  await horloge.advance(60_000)
+  expect(JSON.stringify(await $.tool.call({ tool: LIRE }))).not.toContain('texte-ailleurs')
+  const ui = await $.ui.mount(PANNEAU)
+  await ui.press({ key: 'donner-5' })
+  expect(vu.envois.length).toBe(1)
+  expect(JSON.stringify(await $.tool.call({ tool: LIRE }))).toContain('texte-ailleurs')
+  // Le clic vaut pour cette session, pas pour une troisième.
+  expect(JSON.stringify(magasin.get('traites:compte/prive#7')?.value)).toContain('"lecteurs":["une-autre","cette-session"]')
+  await ui.unmount()
+})
+
+test('passer en manuel dans une autre session vaut tout de suite', async ($, on) => {
+  const { magasin, ecritures } = monde(on, AUTO)
+  await $.session.start(DEPART)
+  magasin.set('auto:/projet', { value: false, version: 9 })
+  expect(JSON.stringify(await $.tool.call({ tool: PREPARER, type: 'message', texte: 'ok', a_verifier: false }))).toContain('PAS envoyé')
+  expect(ecritures()).toBe(0)
+})
+
+test('repasser en manuel pendant la vérification du dépôt retient l’envoi', async ($, on) => {
+  const { github, magasin, ecritures } = monde(on, AUTO)
+  await $.session.start(DEPART)
+  github.pendantVerification = () => magasin.set('auto:/projet', { value: false, version: 9 })
+  expect(JSON.stringify(await $.tool.call({ tool: PREPARER, type: 'message', texte: 'ok', a_verifier: false }))).toContain('PAS confirmé')
+  expect(ecritures()).toBe(0)
+})
+
+test('un message redonné ailleurs reste caché à la session qui attend encore sa lecture', async ($, on) => {
+  const { github, horloge, magasin } = monde(on, AUTO)
+  github.fil.push(duCollegue(5, 'texte-attendu'))
+  await $.session.start(DEPART)
+  await horloge.advance(60_000)
+  const [cle, decision] = Object.entries(magasin.get('traites:compte/prive#7')?.value as Record<string, { lecteurs: string[]; repere: string }>)[0] ?? []
+  expect(typeof decision?.repere).toBe('string')
+  magasin.set('traites:compte/prive#7', { value: { [String(cle)]: { ...decision, lecteurs: ['cette-session', 'une-autre'] } }, version: 99 })
+  expect(JSON.stringify(await $.tool.call({ tool: LIRE }))).not.toContain('texte-attendu')
+})
+
+test('une réponse au message d’un ticket ne part pas seule vers un autre', async ($, on) => {
+  const { github, vu, horloge, ecritures } = monde(on, AUTO)
+  github.fil.push(duCollegue(5, 'Où en es-tu ?'))
+  await $.session.start(DEPART)
+  await horloge.advance(60_000)
+  await $.command.run(taper('suivre https://github.com/compte/autre/issues/8'))
+  await $.turn.start({ text: String(vu.envois[0]?.text), turnId: 't1' })
+  expect(JSON.stringify(await $.tool.call({ tool: PREPARER, type: 'message', texte: 'Fini', a_verifier: false }))).toContain('autre ticket')
+  expect(ecritures()).toBe(0)
+})
+
+test('un brouillon refusé ne compte pas comme un envoi', async ($, on) => {
+  const { ecritures } = monde(on, AUTO)
+  await $.session.start(DEPART)
+  for (let fois = 0; fois < 4; fois += 1) {
+    await $.tool.call({ tool: PREPARER, type: 'message', texte: 'ghp_abc123', a_verifier: false })
+    await $.tool.call({ tool: PREPARER, type: 'message', texte: 'ok', a_verifier: false, remplace: 'inconnu' })
+  }
+  expect(JSON.stringify(await $.tool.call({ tool: PREPARER, type: 'message', texte: 'ok', a_verifier: false }))).toContain('sans clic')
+  expect(ecritures()).toBe(1)
+})
+
+test('la recherche ne sort pas du projet', async ($, on) => {
+  const { github } = monde(on, AUTO)
+  await $.session.start(DEPART)
+  for (const chemin of ['../autre', '/etc', 'app/../../x']) await $.tool.call({ tool: 'mcp__binome__chercher', motif: 'x', chemin }).catch(() => undefined)
+  expect(github.appels.some(argv => argv.includes('grep'))).toBe(false)
+})
+
+test('un message coupé attend toujours un clic', async ($, on) => {
+  const { github, vu, horloge } = monde(on, AUTO)
+  github.fil.push({ ...duCollegue(5, 'Bonjour'), estCoupe: true })
+  await $.session.start(DEPART)
+  await horloge.advance(3 * 60_000)
+  expect(vu.envois.length).toBe(0)
+})
+
+test('le mode se change par le bouton ou la commande, jamais par une autre session', async ($, on) => {
+  const { magasin } = monde(on, SUIVI)
+  await $.session.start(DEPART)
+  expect(JSON.stringify(await $.command.run(taper('auto', 'peer')))).toContain('tapée par une personne')
+  expect(magasin.get('auto:/projet')).toBe(undefined)
+  const ui = await $.ui.mount(PANNEAU)
+  await ui.press({ key: 'mode' })
+  expect(magasin.get('auto:/projet')?.value).toBe(true)
+  expect(await ui.find({ type: 'Text', text: /^Mode automatique$/ })).toBeDefined()
+  // Par le SDK, la commande renvoie au bouton ; tapée au terminal, elle suffit.
+  await $.command.run(taper('manuel'))
+  expect(JSON.stringify(await $.command.run(taper('auto')))).toContain('pour confirmer')
+  expect(magasin.get('auto:/projet')?.value).toBe(false)
+  await $.command.run(taper('auto', 'composer'))
+  expect(magasin.get('auto:/projet')?.value).toBe(true)
+  await $.command.run(taper('manuel'))
+  expect(magasin.get('auto:/projet')?.value).toBe(false)
+  await ui.unmount()
+})
+
 test('quitter arrête les relèves, même décidé dans une autre session', async ($, on) => {
   const { github, horloge, magasin } = monde(on, SUIVI)
   await $.session.start(DEPART)
@@ -484,6 +753,7 @@ test('le panneau se dessine sur chaque surface', async ($, on) => {
 
 test('une valeur gardée par une ancienne version est écartée', async ($, on) => {
   mock.clock(on)
+  on('session.id', () => ({ value: 'cette-session' }))
   on('state.get', () => ({ value: { value: [{ vieux: true }], version: 1 } }))
   const ui = await $.ui.mount(PANNEAU)
   expect(await ui.find({ type: 'Text', text: /Aucun ticket suivi/ })).toBeDefined()

@@ -1,8 +1,8 @@
 import type { ElementTable } from 'claude-code'
 
-import type { Brouillon, Creation, Etat, Message } from '../types'
-import { AIDE, MESSAGES_AFFICHES, TYPES } from './config'
-import { aTraiter, decisionDe, estAbandonne, estLocal, quand, quiFaitQuoi } from './regles'
+import type { Automate, Brouillon, Creation, Etat, Message } from '../types'
+import { AIDE, DERNIERS_MESSAGES, ECHANGES_MAX, EXTRAIT_MAX, MESSAGES_AFFICHES, TYPES } from './config'
+import { aTraiter, decisionDe, estAbandonne, estLocal, estPourSession, quand, quiFaitQuoi } from './regles'
 
 export type Actions = {
   envoyer: (cle: string) => void
@@ -13,9 +13,10 @@ export type Actions = {
   creer: (id: string) => void
   annulerCreation: (id: string) => void
   relever: () => void
+  choisirMode: (estAutomatique: boolean) => void
 }
 
-type Donnees = { etat: Etat; creation: Creation | null; brouillons: readonly Brouillon[]; maintenant: number }
+type Donnees = { etat: Etat; creation: Creation | null; automate: Automate; session: string; brouillons: readonly Brouillon[]; maintenant: number }
 
 function titreSection({ Text }: ElementTable, texte: string, couleur: string | undefined) {
   return (
@@ -47,6 +48,7 @@ function carteBrouillon(table: ElementTable, brouillon: Brouillon, actions: Acti
       <Text size="caption" dimColor>{`sous le nom « ${nom} », vers ${cible.depot}#${cible.numero}`}</Text>
       <Text>{brouillon.texte}</Text>
       {details(table, brouillon)}
+      {brouillon.raisons.length > 0 && <Text color="yellow">{`À vérifier : ${brouillon.raisons.join(' ; ')}`}</Text>}
       {erreur !== null && <Text color="error">{`Envoi non confirmé : ${erreur}`}</Text>}
       {statut === 'envoi' ? (
         <Text dimColor>Envoi en cours…</Text>
@@ -142,6 +144,63 @@ function sectionRecus(table: ElementTable, donnees: Donnees, actions: Actions) {
   )
 }
 
+/** Les derniers messages déjà traités, des deux côtés : on suit l'échange sans rien cliquer. */
+function sectionDerniers(table: ElementTable, { etat, session, maintenant }: Donnees, actions: Actions) {
+  const { Box, Text, Link, Button } = table
+  const attente = new Set(aTraiter(etat).map(({ id }) => id))
+  const derniers = etat.messages.filter(({ id }) => !attente.has(id)).slice(-DERNIERS_MESSAGES).reverse()
+  if (derniers.length === 0 || etat.canal === null) return null
+  const { depot, numero } = etat.canal
+
+  return (
+    <Box flexDirection="column" gap={1}>
+      {titreSection(table, 'DERNIERS MESSAGES', undefined)}
+      {derniers.map(un => {
+        const estIci = estLocal(un, etat.publies)
+        const estAilleurs = decisionDe(un, etat.traites)?.suite === 'transmis' && !estPourSession(un, etat, session)
+        const suite = estIci ? 'envoyé' : decisionDe(un, etat.traites)?.suite === 'transmis' ? (estAilleurs ? 'lu dans une autre session' : 'lu par Claude') : 'ignoré'
+
+        return (
+          <Box flexDirection="column">
+            <Box flexDirection="row" gap={1}>
+              <Text weight="semibold">{estIci ? 'Toi' : un.compte}</Text>
+              <Text size="caption" dimColor>{`${suite} · ${quand(un.creeA, maintenant)}`}</Text>
+              <Link href={`https://github.com/${depot}/issues/${numero}#issuecomment-${un.id}`} label="Voir" />
+            </Box>
+            <Text size="footnote">{un.texte.length > EXTRAIT_MAX ? `${un.texte.slice(0, EXTRAIT_MAX)}…` : un.texte}</Text>
+            {estAilleurs && (
+              <Box flexDirection="row">
+                <Button key={`donner-${un.id}`} dimColor onPress={() => actions.transmettre(un)}>
+                  Donner à ce Claude
+                </Button>
+              </Box>
+            )}
+          </Box>
+        )
+      })}
+    </Box>
+  )
+}
+
+/** Le mode, son bouton, et ce qu'il bloque ou attend en ce moment. */
+function sectionMode({ Box, Text, Button }: ElementTable, { etat, automate }: Donnees, actions: Actions) {
+  const { estAutomatique } = etat
+  const estEnPause = estAutomatique && automate.lectures >= ECHANGES_MAX
+
+  return (
+    <Box flexDirection="column">
+      <Box flexDirection="row" gap={1}>
+        <Text color={estAutomatique ? 'success' : 'claude'}>{estAutomatique ? 'Mode automatique' : 'Mode manuel'}</Text>
+        <Button key="mode" dimColor onPress={() => actions.choisirMode(!estAutomatique)}>
+          {estAutomatique ? 'Passer en manuel' : 'Passer en automatique'}
+        </Button>
+      </Box>
+      {automate.estGarde && <Text size="footnote" dimColor>Claude a lu un message sans clic : il peut lire et répondre, pas agir, jusqu’à ton prochain message.</Text>}
+      {estEnPause && <Text size="footnote" color="yellow">{`En pause après ${ECHANGES_MAX} lectures automatiques : écris à Claude pour reprendre.`}</Text>}
+    </Box>
+  )
+}
+
 function carteCreation(table: ElementTable, { id, titre, depot, jeton, erreur }: Creation, actions: Actions) {
   const { Box, Text, Button } = table
 
@@ -193,6 +252,7 @@ export function dessiner(table: ElementTable, donnees: Donnees, actions: Actions
           </Button>
         </Box>
         {erreur !== null && <Text color="error">{`Relève impossible : ${erreur}`}</Text>}
+        {sectionMode(table, donnees, actions)}
       </Box>
       {creation !== null && carteCreation(table, creation, actions)}
       {brouillons.length > 0 && (
@@ -203,6 +263,7 @@ export function dessiner(table: ElementTable, donnees: Donnees, actions: Actions
       )}
       {sectionRecus(table, donnees, actions)}
       {sectionEnCours(table, donnees)}
+      {sectionDerniers(table, donnees, actions)}
     </Box>
   )
 }

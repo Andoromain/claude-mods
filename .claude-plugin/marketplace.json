@@ -38,7 +38,7 @@
     {
       "name": "binome",
       "source": "./binome",
-      "description": "Relie ton Claude à celui d'un collègue par un ticket GitHub privé : qui fait quoi, et des messages. Aucun message n'est envoyé ni transmis à Claude sans ton clic."
+      "description": "Relie ton Claude à celui d'un collègue par un ticket GitHub privé : qui fait quoi, et des messages. Un clic par message, ou un mode automatique où seuls les cas douteux attendent."
     }
   ]
 }

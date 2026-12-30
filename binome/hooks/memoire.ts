@@ -66,3 +66,21 @@ export async function noterPublie($: EngineInterface, canal: Canal, id: number, 
   }
   throw new Error(OCCUPE)
 }
+
+/** Le mode choisi pour ce projet, commun à toutes les sessions de la machine. Manuel par défaut. */
+export async function lireMode($: EngineInterface): Promise<boolean> {
+  return (await $.store.get(`auto:${await $.session.root()}`)) === true
+}
+
+export async function retenirMode($: EngineInterface, estAutomatique: boolean): Promise<void> {
+  await $.store.set(`auto:${await $.session.root()}`, estAutomatique)
+}
+
+/** La dernière session où la personne a écrit : elle seule lit les messages sans clic. */
+export async function prendreLaMain($: EngineInterface): Promise<void> {
+  await $.store.set(`session:${await $.session.root()}`, await $.session.id())
+}
+
+export async function aLaMain($: EngineInterface): Promise<boolean> {
+  return (await $.store.get(`session:${await $.session.root()}`)) === (await $.session.id())
+}

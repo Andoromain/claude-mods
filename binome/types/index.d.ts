@@ -35,6 +35,8 @@ export type Brouillon = {
   cible: Canal
   /** « a_verifier » : un envoi a échoué, le message est peut-être arrivé quand même. */
   statut: 'pret' | 'envoi' | 'a_verifier'
+  /** Pourquoi il n'est pas parti seul, en mode automatique. */
+  raisons: string[]
   /** Celui qui a réservé l'envoi. */
   jeton: string | null
   erreur: string | null
@@ -47,6 +49,10 @@ export type Decision = {
   /** La session qui transmet, et la dernière fois qu'elle a dit être encore là. */
   jeton: string | null
   vuA: number
+  /** Les sessions qui peuvent relire un message lu sans clic ; absent ou null après un clic, qui vaut pour toutes. */
+  lecteurs?: string[] | null
+  /** Le repère de la lecture sans clic, gardé même quand le message est redonné ailleurs. */
+  repere?: string | null
 }
 
 /** Rangées par identifiant et empreinte : une décision vaut pour un contenu précis, un message modifié revient à lire. */
@@ -58,7 +64,30 @@ export type Publies = Record<string, string>
 /** Un ticket à créer, qui attend le clic de la personne. */
 export type Creation = { id: string; titre: string; depot: string; jeton: string | null; erreur: string | null }
 
+/**
+ * Un message de la personne qui attend son tour. « estAvant » : écrit avant la dernière lecture sans clic.
+ * « estCommande » : une commande, dont le tour commence par un autre texte que celui qui a été tapé.
+ */
+export type MessagePersonne = { texte: string; estAvant: boolean; estCommande: boolean }
+
+/** Le mode automatique depuis le dernier message de la personne. */
+export type Automate = {
+  /** Après une lecture sans clic : seuls les outils de lecture marchent, jusqu'au tour qui répond à la personne. */
+  estGarde: boolean
+  /** Le ticket du message lu sans clic : une réponse automatique ne part que là. */
+  ticketLu: string | null
+  /** Les lectures soumises dont le tour n'a pas encore commencé. */
+  attendus: { jeton: string; ticket: string }[]
+  personne: MessagePersonne[]
+  /** Textes venus d'ailleurs (tâche de fond, autre mod…), qui ne valent jamais un message de la personne. */
+  autres: string[]
+  lectures: number
+  envois: number
+}
+
 export type Etat = {
+  /** Lire et répondre sans clic, choisi par la personne pour ce projet. */
+  estAutomatique: boolean
   canal: Canal | null
   nom: string
   messages: Message[]
@@ -69,6 +98,6 @@ export type Etat = {
 
 declare module 'claude-code' {
   interface PluginState {
-    binome: { etat: Shaped<Etat>; brouillons: Shaped<Brouillon[]>; creation: Shaped<Creation | null>; estFerme: boolean }
+    binome: { etat: Shaped<Etat>; brouillons: Shaped<Brouillon[]>; creation: Shaped<Creation | null>; automate: Shaped<Automate>; estFerme: boolean }
   }
 }

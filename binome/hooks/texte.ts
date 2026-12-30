@@ -49,7 +49,7 @@ export const chemins = (valeur: unknown): string[] =>
 export const neutraliser = (texte: string): string =>
   texte.replace(/@(?=\w)/g, `@${SEPARATEUR}`).replaceAll('<!--', `<${SEPARATEUR}!--`)
 
-export function rediger({ type, texte, branche, fichiers, cle, nom }: Omit<Brouillon, 'cible' | 'statut' | 'jeton' | 'erreur' | 'cle'> & { cle: string | null }): string {
+export function rediger({ type, texte, branche, fichiers, cle, nom }: Omit<Brouillon, 'cible' | 'statut' | 'jeton' | 'erreur' | 'cle' | 'raisons'> & { cle: string | null }): string {
   // « > » codé : la fiche ne peut pas fermer le commentaire qui la contient. « @ » codé : elle ne prévient personne.
   const fiche = JSON.stringify({ v: 1, type, de: nom, cle, branche, fichiers }).replaceAll('>', '\\u003e').replaceAll('@', '\\u0040')
   const titre = `**${TYPES[type]} · ${neutraliser(nom)}**${branche === null ? '' : ` · branche \`${branche}\``}`
