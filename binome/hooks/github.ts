@@ -1,7 +1,9 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { Canal, Message } from '../types'
-import { CORPS_MAX, CORPS_TICKET, DELAI_GH_MS, PAGE } from './config'
+import { CORPS_MAX, CORPS_TICKET, DELAI_GH_MS, LIGNES_MAX, PAGE } from './config'
+import { lireMode } from './memoire'
+import { estSensible } from './prudence'
 import { lireCommentaires, lireMessage } from './texte'
 
 const CHAMPS = `.[] | {id, corps: (.body // "")[0:${CORPS_MAX}], estCoupe: ((.body // "") | length > ${CORPS_MAX}), compte: .user.login, creeLe: .created_at, majLe: .updated_at} | tojson`
@@ -65,8 +67,10 @@ export async function releverMessages($: EngineInterface, canal: Canal, depuis: 
 }
 
 /** Publie et rend l'identifiant GitHub. La visibilité du dépôt est revue à chaque envoi. */
-export async function publier($: EngineInterface, canal: Canal, corps: string): Promise<number> {
+export async function publier($: EngineInterface, canal: Canal, corps: string, estSeul: boolean): Promise<number> {
   await lireDepot($, canal.depot)
+  // Relu en dernier : la vérification du dépôt peut durer, et la personne repasser en manuel.
+  if (estSeul && !(await lireMode($))) throw new Error('tu es repassé en manuel avant son départ.')
   const sortie = await gh($, ['api', '--method', 'POST', `repos/${canal.depot}/issues/${canal.numero}/comments`, '-F', 'body=@-', '--jq', '.id'], corps)
 
   return Number(sortie.trim())
@@ -77,4 +81,31 @@ export async function fichiersSuivis($: EngineInterface): Promise<string[]> {
   const { exitCode, stdout } = await $.process.run(['git', 'ls-files', '-z'], { cwd: await $.session.root() })
 
   return exitCode === 0 ? stdout.split('\0').filter(un => un !== '') : []
+}
+
+/** « --literal-pathspecs » : un chemin reste un chemin, jamais un motif de git. */
+export async function estSuivi($: EngineInterface, relatif: string): Promise<boolean> {
+  const { exitCode, stdout } = await $.process.run(['git', '--literal-pathspecs', 'ls-files', '-z', '--', relatif], { cwd: await $.session.root() })
+
+  return exitCode === 0 && stdout.split('\0').includes(relatif)
+}
+
+/** Cherche un texte dans les fichiers suivis par git, sans les fichiers sensibles. */
+export async function chercherDansLeCode($: EngineInterface, motif: string, chemin: string | null): Promise<string> {
+  // Le projet peut être un sous-dossier d'un dépôt plus grand : on n'en sort pas.
+  if (chemin !== null && (chemin.startsWith('/') || chemin.split('/').includes('..'))) throw new Error('« chemin » doit rester dans le projet.')
+  const { exitCode, stdout, stderr } = await $.process.run(
+    ['git', '--literal-pathspecs', 'grep', '-n', '-z', '-I', '-i', '-F', '--no-recurse-submodules', '-e', motif, '--', chemin ?? '.'],
+    { cwd: await $.session.root(), timeoutMs: DELAI_GH_MS },
+  )
+  if (exitCode > 1) throw new Error(stderr.trim().split('\n').at(-1) || 'recherche impossible')
+  const lignes = stdout.split('\n').flatMap(brute => {
+    const [fichier = '', numero = '', ...texte] = brute.split('\0')
+
+    return fichier === '' || estSensible(fichier) ? [] : [`${fichier}:${numero}: ${texte.join(' ').slice(0, 300)}`]
+  })
+  if (lignes.length === 0) return 'Aucun résultat dans les fichiers suivis par git.'
+  const reste = lignes.length - LIGNES_MAX
+
+  return [...lignes.slice(0, LIGNES_MAX), ...(reste > 0 ? [`… et ${reste} autres lignes : précise le motif ou le chemin.`] : [])].join('\n')
 }
