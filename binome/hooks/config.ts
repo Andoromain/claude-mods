@@ -39,7 +39,7 @@ export const TYPES: Record<TypeMessage, string> = { annonce: 'Travail en cours',
 export const AIDE = [
   '/binome : ouvre le panneau',
   '/binome creer [compte/depot] <titre du chantier> : prépare le ticket GitHub du chantier, créé après ton clic',
-  '/binome suivre <numéro ou adresse du ticket> : suit un ticket existant',
+  '/binome suivre <numéro ou adresse du ticket> : suit un ticket existant, en automatique sauf si tu as choisi le manuel',
   '/binome auto : Claude lit et répond sans clic, sauf cas douteux',
   '/binome manuel : un clic pour chaque message',
   '/binome quitter : ne suit plus de ticket pour ce projet',

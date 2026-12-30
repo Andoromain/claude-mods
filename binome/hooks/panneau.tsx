@@ -194,7 +194,7 @@ function sectionDerniers(table: ElementTable, { etat, session, maintenant, depli
 
 /** Le mode, son bouton, et ce qu'il bloque ou attend en ce moment. */
 function sectionMode({ Box, Text, Button }: ElementTable, { etat, automate }: Donnees, actions: Actions) {
-  const { estAutomatique } = etat
+  const { estAutomatique, aChoisiMode } = etat
   const estEnPause = estAutomatique && automate.lectures >= ECHANGES_MAX
 
   return (
@@ -202,9 +202,12 @@ function sectionMode({ Box, Text, Button }: ElementTable, { etat, automate }: Do
       <Box flexDirection="row" gap={1}>
         <Text color={estAutomatique ? 'success' : 'claude'}>{estAutomatique ? 'Mode automatique' : 'Mode manuel'}</Text>
         <Button key="mode" dimColor onPress={() => actions.choisirMode(!estAutomatique)}>
-          {estAutomatique ? 'Passer en manuel' : 'Passer en automatique'}
+          {estAutomatique ? 'Passer en manuel' : `Passer en automatique${aChoisiMode ? '' : ' (conseillé)'}`}
         </Button>
       </Box>
+      {estAutomatique && !automate.estGarde && !estEnPause && (
+        <Text size="footnote" dimColor>Claude lit et répond sans clic. Les cas douteux attendent ici.</Text>
+      )}
       {automate.estGarde && <Text size="footnote" dimColor>Claude a lu un message sans clic : il peut lire et répondre, pas agir, jusqu’à ton prochain message.</Text>}
       {estEnPause && <Text size="footnote" color="yellow">{`En pause après ${ECHANGES_MAX} lectures automatiques : écris à Claude pour reprendre.`}</Text>}
     </Box>

@@ -12,7 +12,7 @@ const BROUILLON: Brouillon = {
 const lu = (corps: string, id = 1, compte = 'compte-x') =>
   lireMessage({ id, corps, estCoupe: false, compte, creeLe: '2026-12-30T08:00:00Z', majLe: '2026-12-30T08:00:00Z' })
 const decide = (suite: Suite, vuA = 0) => ({ suite, jeton: null, vuA })
-const etatDe = (valeurs: Partial<Etat>): Etat => ({ estAutomatique: false, canal: CANAL, nom: 'Ando', messages: [], traites: {}, publies: {}, erreur: null, ...valeurs })
+const etatDe = (valeurs: Partial<Etat>): Etat => ({ estAutomatique: false, aChoisiMode: false, canal: CANAL, nom: 'Ando', messages: [], traites: {}, publies: {}, erreur: null, ...valeurs })
 
 test('un message envoyé se relit à l’identique, empreinte comprise', async () => {
   const message = await lu(rediger(BROUILLON))

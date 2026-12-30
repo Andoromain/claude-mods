@@ -88,6 +88,8 @@ export type Automate = {
 export type Etat = {
   /** Lire et répondre sans clic, choisi par la personne pour ce projet. */
   estAutomatique: boolean
+  /** Faux tant que la personne n'a ni choisi un mode, ni suivi un ticket avec cette version. */
+  aChoisiMode: boolean
   canal: Canal | null
   nom: string
   messages: Message[]
