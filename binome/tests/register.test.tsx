@@ -35,7 +35,7 @@ const duCollegue = (id: number, texte: string, extra: Partial<Brouillon> = {}): 
 function monde(on: On, memoire: Readonly<Record<string, unknown>> = {}) {
   const github = {
     appels: [] as string[][], corps: [] as string[], fil: [] as Commentaire[],
-    pendantVerification: (): unknown => undefined, gitEnPanne: false, attente: Promise.resolve(), estPrive: true, envoiEchoue: false, reponsePerdue: false, lectureEchoue: false,
+    pendantVerification: (): unknown => undefined, gitEnPanne: false, attente: Promise.resolve(), estPrive: true, envoiEchoue: false, reponsePerdue: false, lectureEchoue: false, sansNotification: false,
   }
   const vu = { envois: [] as Record<string, unknown>[], toasts: [] as string[], occupe: Promise.resolve(), minuteurs: 0, refus: null as string | null }
   const horloge = mock.clock(on, { now: Date.parse('2026-12-30T09:00:00Z') })
@@ -95,6 +95,7 @@ function monde(on: On, memoire: Readonly<Record<string, unknown>> = {}) {
   on('process.run', async (_, e) => {
     const { argv, init } = e
     github.appels.push([...argv])
+    if (argv[0] !== 'gh' && argv[0] !== 'git') return sortie('', github.sansNotification ? 1 : 0)
     if (argv[0] === 'git' && github.gitEnPanne) throw new Error('git en panne')
     if (argv.includes('grep')) return sortie('app/G.php\x003\x00trouvé\n.env.test\x001\x00CLE=x\n')
     if (argv[0] === 'git') return sortie(argv[1] === 'config' ? 'Ando\n' : ['app/G.php', '.env.test', 'lien.php'].map(un => `${un}\0`).join(''))
@@ -758,4 +759,52 @@ test('une valeur gardée par une ancienne version est écartée', async ($, on) 
   const ui = await $.ui.mount(PANNEAU)
   expect(await ui.find({ type: 'Text', text: /Aucun ticket suivi/ })).toBeDefined()
   await ui.unmount()
+})
+
+const notifications = (appels: readonly string[][]): string[][] => appels.filter(argv => argv[0] !== 'gh' && argv[0] !== 'git')
+
+test('un nouveau message affiche une seule notification de l’ordinateur, sans son texte', async ($, on) => {
+  const { github, vu, horloge, magasin } = monde(on, SUIVI)
+  await $.session.start(DEPART)
+  await horloge.advance(60_000)
+  expect(notifications(github.appels)).toEqual([])
+
+  github.fil.push(duCollegue(1, 'Texte confidentiel', { nom: 'Ana & Léo' }))
+  await horloge.advance(3 * 60_000)
+  const [premiere, ...autres] = notifications(github.appels)
+  expect(autres).toEqual([])
+  expect(premiere?.[0]).toBe('gdbus')
+  expect(premiere?.join(' ')).toContain('Nouveau message de Ana &amp; Léo')
+  expect(premiere?.join(' ')).not.toContain('confidentiel')
+  expect(vu.toasts.length).toBe(1)
+  expect(magasin.get('notifies:compte/prive#7')?.value).toHaveLength(1)
+})
+
+test('un message déjà signalé par une autre session ne l’est pas une deuxième fois', async ($, on) => {
+  const { github, vu, horloge, magasin } = monde(on, SUIVI)
+  const message = duCollegue(1, 'Bonjour')
+  await $.session.start(DEPART)
+  await horloge.advance(60_000)
+  magasin.set('notifies:compte/prive#7', { value: [`1:${await empreinteDe(brouillonDe('Bonjour'))}`], version: 4 })
+  github.fil.push(message)
+  await horloge.advance(60_000)
+  expect(vu.toasts.length).toBe(1)
+  expect(notifications(github.appels)).toEqual([])
+})
+
+test('sans commande de notification, la suivante est essayée, puis celle de Claude Code', async ($, on) => {
+  const { github, vu, horloge } = monde(on, SUIVI)
+  const natives: string[] = []
+  on('ui.notify', (_, e) => {
+    natives.push(String(e.text))
+
+    return { value: { isSent: true, channel: 'client' } } as never
+  })
+  github.sansNotification = true
+  await $.session.start(DEPART)
+  github.fil.push(duCollegue(1, 'Un'), duCollegue(2, 'Deux'))
+  await horloge.advance(60_000)
+  expect(notifications(github.appels).map(([programme]) => programme)).toEqual(['gdbus', 'notify-send', 'osascript'])
+  expect(natives).toEqual(['2 nouveaux messages'])
+  expect(vu.toasts.length).toBe(1)
 })

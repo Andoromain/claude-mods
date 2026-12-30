@@ -4,10 +4,13 @@ import type { Canal, Publies, Traites } from '../types'
 import { estPublies, estTraites } from './regles'
 
 const ESSAIS = 5
+/** Messages déjà signalés gardés en mémoire, les plus récents. */
+const NOTIFIES_MAX = 200
 
 const cleCanal = (racine: string): string => `canal:${racine}`
 const cleTraites = ({ depot, numero }: Canal): string => `traites:${depot}#${numero}`
 const clePublies = ({ depot, numero }: Canal): string => `publies:${depot}#${numero}`
+const cleNotifies = ({ depot, numero }: Canal): string => `notifies:${depot}#${numero}`
 
 const estCanal = (valeur: unknown): valeur is Canal => {
   const canal = valeur as Partial<Canal> | null | undefined
@@ -63,6 +66,18 @@ export async function noterPublie($: EngineInterface, canal: Canal, id: number, 
     const { value, version } = await $.store.get(clePublies(canal), { isVersioned: true })
     const apres = { ...(estPublies(value) ? value : {}), [id]: empreinte }
     if ((await $.store.set(clePublies(canal), apres, { ifVersion: version })).isSet) return apres
+  }
+  throw new Error(OCCUPE)
+}
+
+/** Parmi ces messages, ceux qu'aucune session de la machine n'a encore signalés : celle-ci s'en charge. */
+export async function reserverNotifications($: EngineInterface, canal: Canal, cles: readonly string[]): Promise<number> {
+  for (let essai = 0; essai < ESSAIS; essai += 1) {
+    const { value, version } = await $.store.get(cleNotifies(canal), { isVersioned: true })
+    const avant = Array.isArray(value) ? value.filter(une => typeof une === 'string') : []
+    const neuves = cles.filter(cle => !avant.includes(cle))
+    if (neuves.length === 0) return 0
+    if ((await $.store.set(cleNotifies(canal), [...avant, ...neuves].slice(-NOTIFIES_MAX), { ifVersion: version })).isSet) return neuves.length
   }
   throw new Error(OCCUPE)
 }
