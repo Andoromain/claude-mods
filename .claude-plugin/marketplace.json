@@ -34,6 +34,11 @@
       "name": "avancement",
       "source": "./avancement",
       "description": "Panneau qui montre où en est le plan : ce qui est en cours, ce qui reste, et ce qui attend une action de ta part."
+    },
+    {
+      "name": "binome",
+      "source": "./binome",
+      "description": "Relie ton Claude à celui d'un collègue par un ticket GitHub privé : qui fait quoi, et des messages. Aucun message n'est envoyé ni transmis à Claude sans ton clic."
     }
   ]
 }

@@ -1,0 +1,208 @@
+import type { ElementTable } from 'claude-code'
+
+import type { Brouillon, Creation, Etat, Message } from '../types'
+import { AIDE, MESSAGES_AFFICHES, TYPES } from './config'
+import { aTraiter, decisionDe, estAbandonne, estLocal, quand, quiFaitQuoi } from './regles'
+
+export type Actions = {
+  envoyer: (cle: string) => void
+  supprimer: (cle: string) => void
+  transmettre: (message: Message) => void
+  reprendre: (message: Message) => void
+  ignorer: (messages: readonly Message[]) => void
+  creer: (id: string) => void
+  annulerCreation: (id: string) => void
+  relever: () => void
+}
+
+type Donnees = { etat: Etat; creation: Creation | null; brouillons: readonly Brouillon[]; maintenant: number }
+
+function titreSection({ Text }: ElementTable, texte: string, couleur: string | undefined) {
+  return (
+    <Text size="footnote" weight="semibold" {...(couleur === undefined ? { dimColor: true } : { color: couleur })}>
+      {texte}
+    </Text>
+  )
+}
+
+/** Branche et fichiers, en entier : la personne voit tout ce qui part ou arrive. */
+function details({ Box, Text }: ElementTable, { branche, fichiers }: Pick<Message, 'branche' | 'fichiers'>) {
+  if (branche === null && fichiers.length === 0) return null
+
+  return (
+    <Box flexDirection="column">
+      {branche !== null && <Text size="footnote" dimColor>{`Branche : ${branche}`}</Text>}
+      {fichiers.length > 0 && <Text size="footnote" dimColor>{`Fichiers : ${fichiers.join(', ')}`}</Text>}
+    </Box>
+  )
+}
+
+function carteBrouillon(table: ElementTable, brouillon: Brouillon, actions: Actions) {
+  const { Box, Text, Button } = table
+  const { cle, statut, erreur, cible, nom } = brouillon
+
+  return (
+    <Box flexDirection="column">
+      <Text weight="semibold">{TYPES[brouillon.type]}</Text>
+      <Text size="caption" dimColor>{`sous le nom « ${nom} », vers ${cible.depot}#${cible.numero}`}</Text>
+      <Text>{brouillon.texte}</Text>
+      {details(table, brouillon)}
+      {erreur !== null && <Text color="error">{`Envoi non confirmé : ${erreur}`}</Text>}
+      {statut === 'envoi' ? (
+        <Text dimColor>Envoi en cours…</Text>
+      ) : (
+        <Box flexDirection="row" gap={1}>
+          <Button key={`envoyer-${cle}`} onPress={() => actions.envoyer(cle)}>
+            {statut === 'a_verifier' ? 'Vérifier et renvoyer' : 'Envoyer'}
+          </Button>
+          <Button key={`supprimer-${cle}`} dimColor onPress={() => actions.supprimer(cle)}>
+            Supprimer
+          </Button>
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+function carteMessage(table: ElementTable, message: Message, { etat, maintenant }: Donnees, actions: Actions) {
+  const { Box, Text, Button } = table
+  const decision = decisionDe(message, etat.traites)
+  const estEnCours = decision?.suite === 'en_transmission'
+
+  return (
+    <Box flexDirection="column">
+      <Text weight="semibold">{`${message.compte} · ${TYPES[message.type]}`}</Text>
+      <Text size="caption" dimColor>{`nom déclaré : ${message.de} · ${quand(message.creeA, maintenant)}`}</Text>
+      <Text>{message.texte}</Text>
+      {message.estCoupe && <Text color="yellow">Message coupé : la fin est seulement sur GitHub et ne sera pas transmise.</Text>}
+      {details(table, message)}
+      {estEnCours && <Text dimColor>Transmission en cours : Claude le lira dès qu’il sera libre.</Text>}
+      {estAbandonne(decision, maintenant) && (
+        <Box flexDirection="row">
+          <Button key={`reprendre-${message.id}`} dimColor onPress={() => actions.reprendre(message)}>
+            Remettre à lire
+          </Button>
+        </Box>
+      )}
+      {!estEnCours && (
+        <Box flexDirection="row" gap={1}>
+          <Button key={`transmettre-${message.id}`} onPress={() => actions.transmettre(message)}>
+            Transmettre à Claude
+          </Button>
+          <Button key={`ignorer-${message.id}`} dimColor onPress={() => actions.ignorer([message])}>
+            Ignorer
+          </Button>
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+function sectionEnCours(table: ElementTable, { etat, maintenant }: Donnees) {
+  const { Box, Text } = table
+  const encours = quiFaitQuoi(etat)
+
+  return (
+    <Box flexDirection="column">
+      {titreSection(table, 'QUI FAIT QUOI', undefined)}
+      {encours.length === 0 && <Text dimColor>Aucun travail annoncé.</Text>}
+      {encours.map(un => (
+        <Box flexDirection="column">
+          <Text>{`${estLocal(un, etat.publies) ? 'Toi' : un.compte} : ${un.texte.split('\n')[0]}`}</Text>
+          <Text size="footnote" dimColor>
+            {[un.branche, un.fichiers.length > 0 ? `${un.fichiers.length} fichier(s)` : null, quand(un.creeA, maintenant)]
+              .filter(morceau => morceau !== null)
+              .join(' · ')}
+          </Text>
+        </Box>
+      ))}
+    </Box>
+  )
+}
+
+function sectionRecus(table: ElementTable, donnees: Donnees, actions: Actions) {
+  const { Box, Text, Button } = table
+  const recus = aTraiter(donnees.etat)
+  if (recus.length === 0) return <Text dimColor>Aucun message à lire.</Text>
+  const caches = recus.length - MESSAGES_AFFICHES
+
+  return (
+    <Box flexDirection="column" gap={1}>
+      {titreSection(table, `À LIRE · ${recus.length}`, 'yellow')}
+      {recus.slice(0, MESSAGES_AFFICHES).map(message => carteMessage(table, message, donnees, actions))}
+      {caches > 0 && <Text dimColor>{`et ${caches} de plus, montré(s) ensuite`}</Text>}
+      {recus.length > 1 && (
+        <Box flexDirection="row">
+          <Button key="tout-ignorer" dimColor onPress={() => actions.ignorer(recus.slice(0, MESSAGES_AFFICHES))}>
+            Ignorer ceux affichés
+          </Button>
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+function carteCreation(table: ElementTable, { id, titre, depot, jeton, erreur }: Creation, actions: Actions) {
+  const { Box, Text, Button } = table
+
+  return (
+    <Box flexDirection="column">
+      {titreSection(table, 'TICKET À CRÉER', 'yellow')}
+      <Text weight="semibold">{titre}</Text>
+      <Text size="caption" dimColor>{`dans ${depot}, dépôt privé`}</Text>
+      {erreur !== null && <Text color="error">{`Non créé : ${erreur}`}</Text>}
+      {jeton !== null ? (
+        <Text dimColor>Création en cours…</Text>
+      ) : (
+        <Box flexDirection="row" gap={1}>
+          <Button key="creer" onPress={() => actions.creer(id)}>
+            Créer le ticket
+          </Button>
+          <Button key="annuler-creation" dimColor onPress={() => actions.annulerCreation(id)}>
+            Annuler
+          </Button>
+        </Box>
+      )}
+    </Box>
+  )
+}
+
+export function dessiner(table: ElementTable, donnees: Donnees, actions: Actions) {
+  const { Box, Text, Button, Link } = table
+  const { etat, brouillons, creation } = donnees
+  const { canal, erreur } = etat
+
+  if (canal === null) {
+    return (
+      <Box flexDirection="column" gap={1} paddingX={1}>
+        {creation !== null && carteCreation(table, creation, actions)}
+        <Text weight="semibold">Aucun ticket suivi pour ce projet.</Text>
+        <Text dimColor>{AIDE}</Text>
+      </Box>
+    )
+  }
+
+  return (
+    <Box flexDirection="column" gap={1} paddingX={1}>
+      <Box flexDirection="column">
+        <Text weight="bold">{canal.titre}</Text>
+        <Box flexDirection="row" gap={1}>
+          <Link href={`https://github.com/${canal.depot}/issues/${canal.numero}`} label={`Ticket #${canal.numero}`} />
+          <Button key="relever" dimColor onPress={actions.relever}>
+            Relever
+          </Button>
+        </Box>
+        {erreur !== null && <Text color="error">{`Relève impossible : ${erreur}`}</Text>}
+      </Box>
+      {creation !== null && carteCreation(table, creation, actions)}
+      {brouillons.length > 0 && (
+        <Box flexDirection="column" gap={1}>
+          {titreSection(table, `À ENVOYER · ${brouillons.length}`, 'yellow')}
+          {brouillons.map(un => carteBrouillon(table, un, actions))}
+        </Box>
+      )}
+      {sectionRecus(table, donnees, actions)}
+      {sectionEnCours(table, donnees)}
+    </Box>
+  )
+}

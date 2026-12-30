@@ -1,0 +1,22 @@
+{
+  "name": "binome",
+  "version": "0.1.0",
+  "description": "Relie ton Claude à celui d'un collègue par un ticket GitHub privé : qui fait quoi, et des messages. Aucun message n'est envoyé ni transmis à Claude sans ton clic.",
+  "license": "MIT",
+  "author": { "name": "Andoromain" },
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "nom": {
+      "type": "string",
+      "title": "Ton nom",
+      "description": "Affiché à ton collègue. Vide = le nom réglé dans git.",
+      "default": ""
+    },
+    "depot": {
+      "type": "string",
+      "title": "Dépôt des messages",
+      "description": "Dépôt GitHub privé qui porte les tickets, écrit « compte/depot ». Vide = le dépôt du projet ouvert.",
+      "default": ""
+    }
+  }
+}

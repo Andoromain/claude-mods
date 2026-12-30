@@ -1,0 +1,68 @@
+import type { EngineInterface } from 'claude-code'
+
+import type { Canal, Publies, Traites } from '../types'
+import { estPublies, estTraites } from './regles'
+
+const ESSAIS = 5
+
+const cleCanal = (racine: string): string => `canal:${racine}`
+const cleTraites = ({ depot, numero }: Canal): string => `traites:${depot}#${numero}`
+const clePublies = ({ depot, numero }: Canal): string => `publies:${depot}#${numero}`
+
+const estCanal = (valeur: unknown): valeur is Canal => {
+  const canal = valeur as Partial<Canal> | null | undefined
+
+  return typeof canal?.depot === 'string' && typeof canal.numero === 'number' && typeof canal.titre === 'string'
+}
+
+export const memeCanal = (a: Canal | null, b: Canal | null): boolean => a?.depot === b?.depot && a?.numero === b?.numero
+
+/** Le ticket suivi par ce projet, commun à toutes les sessions de la machine. */
+export async function lireCanal($: EngineInterface): Promise<Canal | null> {
+  const canal = await $.store.get(cleCanal(await $.session.root()))
+
+  return estCanal(canal) ? canal : null
+}
+
+export async function retenirCanal($: EngineInterface, canal: Canal | null): Promise<void> {
+  const cle = cleCanal(await $.session.root())
+  await (canal === null ? $.store.delete(cle) : $.store.set(cle, canal))
+}
+
+export async function lireTraites($: EngineInterface, canal: Canal): Promise<Traites> {
+  const lus = await $.store.get(cleTraites(canal))
+
+  return estTraites(lus) ? lus : {}
+}
+
+export async function lirePublies($: EngineInterface, canal: Canal): Promise<Publies> {
+  const lus = await $.store.get(clePublies(canal))
+
+  return estPublies(lus) ? lus : {}
+}
+
+const OCCUPE = 'la mémoire est modifiée par une autre session, réessaie.'
+
+/**
+ * Relit les décisions et écrit seulement si aucune autre session ne les a changées entre-temps.
+ * « changer » rend null pour renoncer : la décision n'est plus à prendre.
+ */
+export async function changerTraites($: EngineInterface, canal: Canal, changer: (avant: Traites) => Traites | null): Promise<{ traites: Traites; estFait: boolean }> {
+  for (let essai = 0; essai < ESSAIS; essai += 1) {
+    const { value, version } = await $.store.get(cleTraites(canal), { isVersioned: true })
+    const avant = estTraites(value) ? value : {}
+    const apres = changer(avant)
+    if (apres === null) return { traites: avant, estFait: false }
+    if ((await $.store.set(cleTraites(canal), apres, { ifVersion: version })).isSet) return { traites: apres, estFait: true }
+  }
+  throw new Error(OCCUPE)
+}
+
+export async function noterPublie($: EngineInterface, canal: Canal, id: number, empreinte: string): Promise<Publies> {
+  for (let essai = 0; essai < ESSAIS; essai += 1) {
+    const { value, version } = await $.store.get(clePublies(canal), { isVersioned: true })
+    const apres = { ...(estPublies(value) ? value : {}), [id]: empreinte }
+    if ((await $.store.set(clePublies(canal), apres, { ifVersion: version })).isSet) return apres
+  }
+  throw new Error(OCCUPE)
+}
