@@ -5,7 +5,8 @@ import type { Brouillon, Canal, Creation, Decision, Etat, Message, Traites } fro
 import { annoncerLecture, lireAutomate, oublierLecture, rendreEnvoi, reserverEnvoi } from './garde'
 import { ECHANGES_MAX, LIMITES, PANNEAU, RELEVE_MS, TITRE } from './config'
 import { creerTicket, lireDepot, lireTicketGithub, messageErreur, publier, releverMessages } from './github'
-import { aLaMain, changerTraites, lireCanal, lireMode, lirePublies, lireTraites, memeCanal, noterPublie, prendreLaMain, retenirCanal, retenirMode } from './memoire'
+import { aLaMain, changerTraites, lireCanal, lireMode, lirePublies, lireTraites, memeCanal, noterPublie, prendreLaMain, reserverNotifications, retenirCanal, retenirMode } from './memoire'
+import { notifier } from './notification'
 import { raisonsDeRetenir, repere } from './prudence'
 import { aLireSeul, aTraiter, decisionDe, derniereMaj, enlever, estAbandonne, estPourSession, fusionner, lireDemande, lireTicket, poser, pourTransmettre } from './regles'
 import { empreinteDe, ligne, nomSur, rediger } from './texte'
@@ -57,12 +58,20 @@ function afficherStatut($: EngineInterface, actuel: Etat): void {
   $.ui.status(attente === 0 ? undefined : `Binôme : ${attente} à lire`)
 }
 
-async function annoncerNouveaux($: EngineInterface, avant: Etat, apres: Etat): Promise<void> {
-  const connus = new Set(avant.messages.map(({ id, empreinte }) => `${id}:${empreinte}`))
-  const nouveaux = aTraiter(apres).filter(({ id, empreinte }) => !connus.has(`${id}:${empreinte}`))
+const cleDe = ({ id, empreinte }: Message): string => `${id}:${empreinte}`
+
+async function notifierNouveaux($: EngineInterface, canal: Canal, nouveaux: readonly Message[]): Promise<void> {
+  const nombre = await reserverNotifications($, canal, nouveaux.map(cleDe))
+  if (nombre > 0) await notifier($, nombre > 1 ? `${nombre} nouveaux messages` : `Nouveau message de ${nouveaux.at(-1)?.de}`)
+}
+
+async function annoncerNouveaux($: EngineInterface, canal: Canal, avant: Etat, apres: Etat): Promise<void> {
+  const connus = new Set(avant.messages.map(cleDe))
+  const nouveaux = aTraiter(apres).filter(message => !connus.has(cleDe(message)))
   afficherStatut($, apres)
   if (nouveaux.length === 0) return
   $.ui.toast(`Binôme : ${nouveaux.length > 1 ? `${nouveaux.length} nouveaux messages` : `nouveau message de ${nouveaux[0]?.de}`}`)
+  enFond($, 'notification', notifierNouveaux($, canal, nouveaux))
   if (!(await update($, estFerme, un => un))) await $.ui.open({ id: PANNEAU, title: TITRE })
 }
 
@@ -121,7 +130,7 @@ async function releverUneFois($: EngineInterface): Promise<Etat> {
     await retirerArrives($, canal, recus)
     const [traites, publies, estAutomatique] = [await lireTraites($, canal), await lirePublies($, canal), await lireMode($)]
     const apres = await update($, etat, changerSiMeme(un => ({ messages: fusionner(un.messages, recus), traites, publies, estAutomatique, erreur: null })))
-    await annoncerNouveaux($, avant, apres)
+    await annoncerNouveaux($, canal, avant, apres)
     enFond($, 'lecture', lireSeul($, apres))
 
     return apres

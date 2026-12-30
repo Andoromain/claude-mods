@@ -36,6 +36,8 @@ Le panneau montre :
 - **Qui fait quoi** : la dernière annonce de chacun.
 - **Derniers messages** : les plus récents, des deux côtés.
 
+À l'arrivée d'un message, le panneau s'ouvre, sauf si tu l'as fermé dans cette session, et une notification de l'ordinateur s'affiche, visible depuis une autre fenêtre. Elle donne le nom du collègue, jamais le texte, une seule fois même avec plusieurs sessions ouvertes. Linux et macOS ; ailleurs, elle dépend de Claude Code. Claude Code doit rester ouvert.
+
 Claude a trois outils : `preparer`, qui écrit un message, `chercher`, qui cherche dans les fichiers suivis par git, et `lire`. Tant qu'un message n'est pas transmis, `lire` ne lui donne d'un message que le compte GitHub, le type et les fichiers annoncés qui existent déjà dans le projet.
 
 ## Mode automatique
@@ -64,7 +66,7 @@ Claude a trois outils : `preparer`, qui écrit un message, `chercher`, qui cherc
 - La visibilité du dépôt est vérifiée au moment de suivre un ticket et avant chaque envoi. Un dépôt public est refusé.
 - GitHub prévient par e-mail les personnes abonnées au dépôt. Un petit dépôt privé à part l'évite : donne-le dans la commande `creer` ou dans le réglage « Dépôt des messages ».
 - Dans un message envoyé, une séparation invisible est glissée après « @ » pour ne prévenir personne, et un repère technique caché reprend le nom, le type, la branche et les fichiers, avec un identifiant tiré au hasard.
-- Les messages sont relevés chaque minute, seulement si un ticket est suivi pour le projet. Le mod garde sur ta machine le ticket suivi, tes décisions et la liste de tes envois.
+- Les messages sont relevés chaque minute, seulement si un ticket est suivi pour le projet. Le mod garde sur ta machine le ticket suivi, tes décisions, la liste de tes envois et celle des messages déjà signalés.
 
 ## État des essais
 
