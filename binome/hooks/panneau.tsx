@@ -13,10 +13,11 @@ export type Actions = {
   creer: (id: string) => void
   annulerCreation: (id: string) => void
   relever: () => void
+  deplier: (id: number) => void
   choisirMode: (estAutomatique: boolean) => void
 }
 
-type Donnees = { etat: Etat; creation: Creation | null; automate: Automate; session: string; brouillons: readonly Brouillon[]; maintenant: number }
+type Donnees = { etat: Etat; creation: Creation | null; deplies: readonly number[]; automate: Automate; session: string; brouillons: readonly Brouillon[]; maintenant: number }
 
 function titreSection({ Text }: ElementTable, texte: string, couleur: string | undefined) {
   return (
@@ -145,7 +146,7 @@ function sectionRecus(table: ElementTable, donnees: Donnees, actions: Actions) {
 }
 
 /** Les derniers messages déjà traités, des deux côtés : on suit l'échange sans rien cliquer. */
-function sectionDerniers(table: ElementTable, { etat, session, maintenant }: Donnees, actions: Actions) {
+function sectionDerniers(table: ElementTable, { etat, session, maintenant, deplies }: Donnees, actions: Actions) {
   const { Box, Text, Link, Button } = table
   const attente = new Set(aTraiter(etat).map(({ id }) => id))
   const derniers = etat.messages.filter(({ id }) => !attente.has(id)).slice(-DERNIERS_MESSAGES).reverse()
@@ -156,6 +157,8 @@ function sectionDerniers(table: ElementTable, { etat, session, maintenant }: Don
     <Box flexDirection="column" gap={1}>
       {titreSection(table, 'DERNIERS MESSAGES', undefined)}
       {derniers.map(un => {
+        const estLong = un.texte.length > EXTRAIT_MAX
+        const estReduit = estLong && !deplies.includes(un.id)
         const estIci = estLocal(un, etat.publies)
         const estAilleurs = decisionDe(un, etat.traites)?.suite === 'transmis' && !estPourSession(un, etat, session)
         const suite = estIci ? 'envoyé' : decisionDe(un, etat.traites)?.suite === 'transmis' ? (estAilleurs ? 'lu dans une autre session' : 'lu par Claude') : 'ignoré'
@@ -167,7 +170,14 @@ function sectionDerniers(table: ElementTable, { etat, session, maintenant }: Don
               <Text size="caption" dimColor>{`${suite} · ${quand(un.creeA, maintenant)}`}</Text>
               <Link href={`https://github.com/${depot}/issues/${numero}#issuecomment-${un.id}`} label="Voir" />
             </Box>
-            <Text size="footnote">{un.texte.length > EXTRAIT_MAX ? `${un.texte.slice(0, EXTRAIT_MAX)}…` : un.texte}</Text>
+            <Text size="footnote">{estReduit ? `${un.texte.slice(0, EXTRAIT_MAX)}…` : un.texte}</Text>
+            {estLong && (
+              <Box flexDirection="row">
+                <Button key={`deplier-${un.id}`} dimColor onPress={() => actions.deplier(un.id)}>
+                  {estReduit ? 'Lire en entier' : 'Réduire'}
+                </Button>
+              </Box>
+            )}
             {estAilleurs && (
               <Box flexDirection="row">
                 <Button key={`donner-${un.id}`} dimColor onPress={() => actions.transmettre(un)}>

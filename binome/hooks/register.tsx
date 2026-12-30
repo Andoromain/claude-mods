@@ -8,10 +8,12 @@ import {
   commandeQuitter,
   commandeSuivre,
   creer,
+  deplier,
   envoyer,
   ignorer,
   lireBrouillons,
   lireCreation,
+  lireDeplies,
   lireEtat,
   noterFermeture,
   ouvrir,
@@ -71,7 +73,7 @@ export const register: Register = (on, options) => {
   const reglages: Reglages = { nom: reglage(options?.nom), depot: reglage(options?.depot) }
 
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: COMMANDE, description: 'Messages avec le Claude de ton collègue', argumentHint: '[creer [compte/depot] <titre> | suivre <n°> | auto | manuel | quitter]' })
+    await $.command.register({ name: COMMANDE, description: 'Messages avec le Claude de ton collègue', argumentHint: '[creer [compte/depot] <titre> | suivre <n°> | auto | manuel | quitter]', immediate: true })
     await $.tool.register(LIRE)
     await $.tool.register(PREPARER)
     await $.tool.register(CHERCHER)
@@ -164,7 +166,7 @@ export const register: Register = (on, options) => {
 
     return dessiner(
       $.ui.resolve(e),
-      { etat: await lireEtat($), creation: await lireCreation($), brouillons: await lireBrouillons($), automate: await lireAutomate($), session: await $.session.id(), maintenant: await $.clock.now() },
+      { etat: await lireEtat($), creation: await lireCreation($), deplies: await lireDeplies($), brouillons: await lireBrouillons($), automate: await lireAutomate($), session: await $.session.id(), maintenant: await $.clock.now() },
       {
         envoyer: cle => agir(envoyer($, cle)),
         supprimer: cle => agir(supprimer($, cle)),
@@ -174,6 +176,7 @@ export const register: Register = (on, options) => {
         creer: id => agir(creer($, id, reglages)),
         annulerCreation: id => agir(annulerCreation($, id)),
         relever: () => agir(relever($)),
+        deplier: id => agir(deplier($, id)),
         choisirMode: estAutomatique => agir(choisirMode($, estAutomatique)),
       },
     )

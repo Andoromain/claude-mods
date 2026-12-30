@@ -16,12 +16,14 @@ export type Reglages = { nom: string; depot: string }
 const VIDE: Etat = { estAutomatique: false, canal: null, nom: '', messages: [], traites: {}, publies: {}, erreur: null }
 const AUCUN: Brouillon[] = []
 const SANS_CREATION: Creation | null = null
+const AUCUN_DEPLIE: number[] = []
 
 // Changer l'étiquette quand la forme change : elle écarte ce qu'une version d'avant a gardé.
 const etat = atom({ plugin: 'binome', key: 'etat' } as const, VIDE, { shape: 'etat-3' })
 const brouillons = atom({ plugin: 'binome', key: 'brouillons' } as const, AUCUN, { shape: 'brouillons-3' })
 const creation = atom({ plugin: 'binome', key: 'creation' } as const, SANS_CREATION, { shape: 'creation-1' })
 const estFerme = atom({ plugin: 'binome', key: 'estFerme' } as const, false)
+const deplies = atom({ plugin: 'binome', key: 'deplies' } as const, AUCUN_DEPLIE)
 
 let minuteur: { cancel: () => void } | null = null
 let releveEnCours: Promise<Etat> | null = null
@@ -40,6 +42,15 @@ export async function lireBrouillons($: EngineInterface): Promise<Brouillon[]> {
 
 export async function lireCreation($: EngineInterface): Promise<Creation | null> {
   return read($, creation)
+}
+
+export async function lireDeplies($: EngineInterface): Promise<number[]> {
+  return read($, deplies)
+}
+
+/** Montre un long message en entier dans le panneau, ou le réduit. */
+export async function deplier($: EngineInterface, id: number): Promise<void> {
+  await update($, deplies, liste => (liste.includes(id) ? liste.filter(un => un !== id) : [...liste, id]))
 }
 
 /** La personne a fermé le panneau : un nouveau message ne le rouvre plus. */

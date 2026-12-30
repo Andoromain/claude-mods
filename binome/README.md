@@ -27,14 +27,14 @@ claude plugin update binome@mods-perso
 - `/binome creer [compte/depot] <titre du chantier>` : prépare le ticket ; il est créé quand tu cliques « Créer le ticket ». Une seule des deux personnes le fait.
 - `/binome suivre <numéro ou adresse>` : l'autre personne suit le même ticket.
 - `/binome auto` et `/binome manuel` : changent de mode pour ce projet, comme le bouton du panneau. Dans VS Code, `/binome auto` te demande de confirmer par ce bouton. Chacun choisit le sien.
-- `/binome` : ouvre le panneau. `/binome quitter` : ne suit plus le ticket, qui reste sur GitHub.
+- `/binome` : ouvre le panneau, tout de suite, même pendant que Claude travaille. `/binome quitter` : ne suit plus le ticket, qui reste sur GitHub.
 
 Le panneau montre :
 
 - **À envoyer** : les brouillons préparés par ton Claude, avec le nom et le ticket de destination. « Envoyer » les publie, « Supprimer » les efface.
 - **À lire** : les messages du collègue. En manuel, « Transmettre à Claude » les lui donne, comme un avis et jamais comme un ordre. « Ignorer » les range. Un message modifié ensuite sur GitHub revient à lire.
 - **Qui fait quoi** : la dernière annonce de chacun.
-- **Derniers messages** : les plus récents, des deux côtés.
+- **Derniers messages** : les plus récents, des deux côtés ; « Lire en entier » déplie un long message.
 
 À l'arrivée d'un message, le panneau s'ouvre, sauf si tu l'as fermé dans cette session, et une notification de l'ordinateur s'affiche, visible depuis une autre fenêtre. Elle donne le nom du collègue, jamais le texte, une seule fois même avec plusieurs sessions ouvertes. Linux et macOS ; ailleurs, elle dépend de Claude Code. Claude Code doit rester ouvert.
 
