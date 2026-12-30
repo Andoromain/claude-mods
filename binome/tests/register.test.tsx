@@ -37,7 +37,7 @@ function monde(on: On, memoire: Readonly<Record<string, unknown>> = {}) {
     appels: [] as string[][], corps: [] as string[], fil: [] as Commentaire[],
     pendantVerification: (): unknown => undefined, gitEnPanne: false, attente: Promise.resolve(), estPrive: true, envoiEchoue: false, reponsePerdue: false, lectureEchoue: false, sansNotification: false,
   }
-  const vu = { envois: [] as Record<string, unknown>[], toasts: [] as string[], occupe: Promise.resolve(), minuteurs: 0, refus: null as string | null }
+  const vu = { envois: [] as Record<string, unknown>[], toasts: [] as string[], commandes: [] as Record<string, unknown>[], occupe: Promise.resolve(), minuteurs: 0, refus: null as string | null }
   const horloge = mock.clock(on, { now: Date.parse('2026-12-30T09:00:00Z') })
   const magasin = new Map<string, { value: unknown; version: number }>(Object.entries(memoire).map(([cle, value]) => [cle, { value, version: 1 }]))
   on('store.get', (_, e) => {
@@ -76,7 +76,11 @@ function monde(on: On, memoire: Readonly<Record<string, unknown>> = {}) {
   on('tool.call', { tool: 'Read' }, () => ({ result: {} }) as never)
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('session.redact', (_, e) => ({ value: e.text.replace(/ghp_\w+/g, '***') }))
-  on('command.register', () => ({ value: { command: 'binome' } }))
+  on('command.register', (_, e) => {
+    vu.commandes.push({ ...e })
+
+    return { value: { command: 'binome' } }
+  })
   on('tool.register', (_, e) => ({ value: { tool: `mcp__binome__${e.name}` } }))
   on('ui.open', () => ({ value: { isPlaced: true } }))
   on('ui.status', () => ({ value: undefined }))
@@ -807,4 +811,27 @@ test('sans commande de notification, la suivante est essayée, puis celle de Cla
   expect(notifications(github.appels).map(([programme]) => programme)).toEqual(['gdbus', 'notify-send', 'osascript'])
   expect(natives).toEqual(['2 nouveaux messages'])
   expect(vu.toasts.length).toBe(1)
+})
+
+test('la commande s’ouvre tout de suite, même pendant que Claude travaille', async ($, on) => {
+  const { vu } = monde(on, SUIVI)
+  await $.session.start(DEPART)
+  expect(vu.commandes[0]?.immediate).toBe(true)
+})
+
+test('un long message déjà lu se déplie en entier dans le panneau', async ($, on) => {
+  const { github, horloge } = monde(on, SUIVI)
+  const fin = 'LA-FIN'
+  await $.session.start(DEPART)
+  github.fil.push(duCollegue(5, `${'mot '.repeat(200)}${fin}`), duCollegue(6, 'court'))
+  await horloge.advance(60_000)
+  const ui = await $.ui.mount(PANNEAU)
+  await ui.press({ key: 'tout-ignorer' })
+  expect(await ui.find({ type: 'Text', text: /LA-FIN/ })).toBe(undefined)
+  expect(await ui.find({ key: 'deplier-6' })).toBe(undefined)
+  await ui.press({ key: 'deplier-5' })
+  expect(await ui.find({ type: 'Text', text: /LA-FIN/ })).toBeDefined()
+  await ui.press({ key: 'deplier-5' })
+  expect(await ui.find({ type: 'Text', text: /LA-FIN/ })).toBe(undefined)
+  await ui.unmount()
 })

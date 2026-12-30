@@ -98,6 +98,6 @@ export type Etat = {
 
 declare module 'claude-code' {
   interface PluginState {
-    binome: { etat: Shaped<Etat>; brouillons: Shaped<Brouillon[]>; creation: Shaped<Creation | null>; automate: Shaped<Automate>; estFerme: boolean }
+    binome: { etat: Shaped<Etat>; brouillons: Shaped<Brouillon[]>; creation: Shaped<Creation | null>; automate: Shaped<Automate>; estFerme: boolean; deplies: number[] }
   }
 }
